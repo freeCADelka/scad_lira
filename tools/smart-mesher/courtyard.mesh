@@ -1,0 +1,15 @@
+# Courtyard slab, dimensions in metres
+# frame X Y Z angle-deg
+frame 0 0 -3.2 0
+# plate E(tf/m2) nu thickness(m)
+plate 3000000 0.2 0.32
+slab 0 0 18 9
+slab 0 9 12 12
+opening 7.5 3 10.5 6
+wall 1.5 1.5 1.5 10.5
+wall 1.5 10.5 10.5 10.5
+wall 12 1.5 12 7.5
+column 4.5 1.5 0.6 0.6
+column 4.5 7.5 0.6 0.6
+column 15 1.5 0.6 0.6
+column 15 7.5 0.6 0.6

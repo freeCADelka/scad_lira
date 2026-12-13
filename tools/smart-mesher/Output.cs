@@ -1,0 +1,155 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
+using ScadLira;
+
+namespace SmartMesher
+{
+    internal static class Output
+    {
+        public static readonly Color Ink=Color.FromArgb(21,43,66), Teal=Color.FromArgb(0,115,109);
+        public static readonly Color Edge=Color.FromArgb(142,195,247), Supported=Color.FromArgb(108,210,182);
+        public static readonly Color Interior=Color.FromArgb(228,237,245), Alert=Color.FromArgb(247,153,83);
+        public static PointF Local(Grid g,Rectangle bounds,PointF p)
+        {
+            double w=g.Us.Last()-g.Us[0],h=g.Vs.Last()-g.Vs[0];
+            double s=Math.Min(bounds.Width/w,bounds.Height/h);
+            return new PointF((float)((p.X-bounds.X-bounds.Width*.5)/s+w/2+g.Us[0]),
+                (float)((bounds.Y+bounds.Height*.5-p.Y)/s+h/2+g.Vs[0]));
+        }
+
+        public static void Draw(Graphics ctx,Grid g,Rectangle bounds,Cell selected)
+        {
+            double w=g.Us.Last()-g.Us[0],h=g.Vs.Last()-g.Vs[0];
+            double s=Math.Min(bounds.Width/w,bounds.Height/h);
+            Func<double,float> x=u=>(float)(bounds.X+bounds.Width*.5+(u-g.Us[0]-w/2)*s);
+            Func<double,float> y=v=>(float)(bounds.Y+bounds.Height*.5-(v-g.Vs[0]-h/2)*s);
+            Func<Box,RectangleF> rect=b=>RectangleF.FromLTRB(x(b.L),y(b.T),x(b.R),y(b.B));
+            using(var line=new Pen(Color.FromArgb(76,111,135),.85f))
+            using(var wall=new Pen(Ink,3))
+            using(var brush=new SolidBrush(Interior))
+            {
+                foreach(var c in g.Cells)
+                {
+                    var r=rect(c.Shape);
+                    if(!ctx.VisibleClipBounds.IntersectsWith(r))continue;
+                    brush.Color=c==selected?Color.Gold:c.Review?Alert:c.Support?Supported:c.Border?Edge:Interior;
+                    ctx.FillRectangle(brush,r);
+                    if(r.Width>2 && r.Height>2)ctx.DrawRectangle(line,r.Left,r.Top,r.Width,r.Height);
+                }
+                brush.Color=Ink;
+                foreach(var guide in g.Input.Guides)
+                {
+                    var b=rect(guide);
+                    if(b.Height==0 && b.Width==0)ctx.FillEllipse(brush,b.Left-4,b.Top-4,8,8);
+                    else if(guide.Area==0)ctx.DrawLine(wall,b.Left,b.Bottom,b.Right,b.Top);
+                    else ctx.DrawRectangle(wall,b.X,b.Y,b.Width,b.Height);
+                }
+            }
+        }
+
+        public static void Image(Grid g,string path)
+        {
+            using(var bitmap=new Bitmap(1500,1030))
+            using(var ctx=Graphics.FromImage(bitmap))
+            using(var title=new Font("Segoe UI",25,FontStyle.Bold))
+            using(var text=new Font("Segoe UI",14))
+            using(var ink=new SolidBrush(Ink))
+            {
+                ctx.Clear(Color.White);
+                ctx.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                ctx.DrawString("Smart Mesher   /   "+g.Summary(),title,ink,40,22);
+                ctx.DrawString("SCAD LIRA     /     LOCAL U–V PLAN     /     rotation "+Numbers.F(g.Input.Angle)+"°     /     target "+Numbers.F(g.Step)+" m",text,ink,44,82);
+                Draw(ctx,g,new Rectangle(64,144,1372,780),null);
+                string[] tags={"Perimeter and openings","Support contact","Span","Review","Guides"};
+                Color[] colors={Edge,Supported,Interior,Alert,Ink};
+                int[] pos={50,435,760,990,1230};
+                for(int i=0;i<tags.Length;i++)
+                {
+                    ink.Color=colors[i];ctx.FillRectangle(ink,pos[i],963,25,25);ink.Color=Ink;
+                    ctx.DrawString(tags[i],text,ink,pos[i]+36,961);
+                }
+                bitmap.Save(path,ImageFormat.Png);
+            }
+        }
+
+        static void Archive(Grid grid,string dir,Dialect dialect)
+        {
+            string key=dialect==Dialect.Lira?"lira":"scad";
+            string path=Path.Combine(dir,"mesh."+key+".txt");
+            Writer.Save(grid.Result,dialect,path);
+            var check=Audit.Compare(grid.Result,Reader.Read(path,dialect));
+            Plan.Check(check.Passed,"Failed to read back "+key+" archive: "+string.Join(" ",check.Issues.Take(3)));
+            check.Write(Path.Combine(dir,key+"-readback.csv"));
+        }
+        public static void Export(Grid g,string name)
+        {
+            string dir=Path.GetFullPath(name).TrimEnd(Path.DirectorySeparatorChar);
+            Plan.Check(!File.Exists(dir) && !Directory.Exists(dir),"Choose a new output directory. Existing exports are protected.");
+            string parent=Path.GetDirectoryName(dir);
+            Plan.Check(Directory.Exists(parent),"The parent directory must exist.");
+            string tmp=Path.Combine(parent,".smart-mesher-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmp);
+            try
+            {
+                Archive(g,tmp,Dialect.Lira);
+                Archive(g,tmp,Dialect.Scad);
+                if(g.Input.Recipe!=null) File.WriteAllText(Path.Combine(tmp,"source.mesh"),g.Input.Recipe);
+                Image(g,Path.Combine(tmp,"preview.png"));
+                using(var w=new StreamWriter(Path.Combine(tmp,"quality.csv"),false,new UTF8Encoding(true)))
+                {
+                    w.WriteLine("element,parent,zone,u_min_m,v_min_m,u_max_m,v_max_m,area_m2,aspect,review");
+                    foreach(var c in g.Cells)
+                    {
+                        var b=c.Shape;
+                        w.WriteLine(c.Id+","+b.Parent+","+c.Zone+","+string.Join(",",new[]{b.L,b.B,b.R,b.T,b.Area,c.Ratio}.Select(Numbers.F))+","+c.Review);
+                    }
+                }
+                File.WriteAllLines(Path.Combine(tmp,"balance.csv"),new[]{"case,side,applications,Fx_tf,Fy_tf,Fz_tf,Mx_tf_m,My_tf_m,Mz_tf_m"}.Concat(g.Balance));
+                var notes=new StringBuilder();
+                notes.AppendLine("# Smart Mesher / geometric checks").AppendLine().AppendLine(g.Summary()).AppendLine();
+                notes.AppendLine("Total boundary length including cutouts in metres = "+g.Rim.ToString("0.########",CultureInfo.InvariantCulture));
+                notes.AppendLine("Rotation in degrees = "+Numbers.F(g.Input.Angle));
+                notes.AppendLine("Maximum requested spacing in metres = "+Numbers.F(g.Step));
+                notes.AppendLine("Triangles = 0. Review flags = "+g.Cells.Count(c=>c.Review)+".");
+                notes.AppendLine().AppendLine("| Region | Cells | Maximum edge ratio |").AppendLine("| --- | ---: | ---: |");
+                foreach(var set in g.Cells.GroupBy(c=>c.Zone))
+                    notes.AppendLine("| "+set.Key+" | "+set.Count()+" | "+set.Max(c=>c.Ratio).ToString("0.000",CultureInfo.InvariantCulture)+" |");
+                notes.AppendLine().AppendLine("The preview uses local axes. TXT files contain global coordinates.");
+                if(g.Input.Recipe!=null) notes.AppendLine("Geometry only. Guides add no restraints, spring stiffness, physical columns or walls.");
+                else notes.AppendLine("Original point restraints and nodal springs stay at their original nodes. No new line restraints are inferred.");
+                notes.AppendLine(g.Result.Loads.Count==0?"No explicit loads to verify.":"Input and refined global force and moment sums agree within the software tolerances. See balance.csv.");
+                notes.AppendLine("Check the exported model in the destination solver. Review materials, support idealization and convergence separately.");
+                foreach(var note in g.Result.Notes) notes.AppendLine("- "+note);
+                File.WriteAllText(Path.Combine(tmp,"report.md"),notes.ToString());
+                Directory.Move(tmp,dir);
+            }
+            finally
+            {
+                if(Directory.Exists(tmp)) Directory.Delete(tmp,true);
+            }
+        }
+    }
+
+    internal static class Command
+    {
+        public static int Main(string[] args)
+        {
+            try
+            {
+                Plan.Check(args.Length==4,"smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER");
+                var grid=Grid.Build(Plan.Load(args[1],args[0]),Numbers.D(args[2]));
+                Output.Export(grid,args[3]);
+                Console.WriteLine(grid.Summary());
+                Console.WriteLine("See report.md and quality.csv in "+args[3]);
+                return 0;
+            }
+            catch(Exception e){Console.Error.WriteLine("Stopped: "+e.Message);return 2;}
+        }
+    }
+}

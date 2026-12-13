@@ -1,0 +1,8 @@
+# Local U/V axes rotated 23 degrees counterclockwise about Z
+frame 35 15 0 23
+plate 3000000 0.2 0.24
+slab 0 0 10 6
+wall 0 0 0 6
+wall 10 0 10 6
+column 5 3 0.5 0.5
+opening 7 2 8 4
