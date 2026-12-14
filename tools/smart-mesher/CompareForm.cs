@@ -11,7 +11,15 @@ namespace SmartMesher
     {
         readonly TextBox[] paths=new TextBox[2*Study.Limit];
         readonly Panel[] entries=new Panel[Study.Limit];
-        readonly NumericUpDown count=new NumericUpDown{Minimum=2,Maximum=Study.Limit,Value=3};
+        readonly NumericUpDown limit=LimitBox();
+        readonly Label decision=new Label{Name="Decision"};
+        Choice demo;
+        internal static NumericUpDown LimitBox()
+        {
+            return new NumericUpDown{Name="Limit",Minimum=.01M,Maximum=100,DecimalPlaces=2,
+                Value=(decimal)Choice.DefaultLimit,Increment=.5M};
+        }
+        readonly NumericUpDown count=new NumericUpDown{Name="Meshes",Minimum=2,Maximum=Study.Limit,Value=3};
         readonly Label summary=new Label();
         readonly DataGridView table=new DataGridView();
         readonly Button run=new Button();
@@ -25,8 +33,11 @@ namespace SmartMesher
             var banner=new Panel{Height=54,Width=ClientSize.Width,Dock=DockStyle.Top,BackColor=Output.Ink};
             Controls.Add(banner);
             var head=new Label{Text=Ui.T("   Compare solved meshes"),BackColor=Output.Ink,ForeColor=Color.White,
-                Dock=DockStyle.Left,Width=560,TextAlign=ContentAlignment.MiddleLeft,Font=new Font(Font.FontFamily,15,FontStyle.Bold)};
+                Dock=DockStyle.Left,Width=430,TextAlign=ContentAlignment.MiddleLeft,Font=new Font(Font.FontFamily,15,FontStyle.Bold)};
             banner.Controls.Add(head);
+            var pct=new Label{Text=Ui.T("Change limit (%)"),ForeColor=Color.White,TextAlign=ContentAlignment.MiddleRight};
+            pct.SetBounds(436,12,164,29);banner.Controls.Add(pct);
+            limit.SetBounds(610,14,92,26);banner.Controls.Add(limit);
             var example=new Button{Text=Ui.T("Show solved example"),FlatStyle=FlatStyle.Flat,BackColor=Output.Teal,ForeColor=Color.White};
             example.SetBounds(ClientSize.Width-220,10,200,34);example.Anchor=AnchorStyles.Top|AnchorStyles.Right;
             example.FlatAppearance.BorderSize=0;example.Click+=delegate{ShowExample();};
@@ -87,17 +98,25 @@ namespace SmartMesher
             table.Columns[10].DisplayIndex=6;
             foreach(int k in new[]{0,3,7,8})table.Columns[k].FillWeight=68;
             Controls.Add(table);
-            var foot=new Label{Text=Ui.T("Maxima use adjacent runs and can move. ID and node refer to the last pair. Percentages use the last group peak. See study.md for all steps. Smaller differences alone do not prove convergence.")};
-            foot.SetBounds(18,594,920,57);foot.Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;Controls.Add(foot);
+            decision.SetBounds(18,562,920,43);
+            decision.Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;
+            decision.Font=new Font(Font.FontFamily,10,FontStyle.Bold);Controls.Add(decision);
+            var foot=new Label{Text=Ui.T("The table shows adjacent steps. Selection checks every pair from the candidate onward and needs two finer meshes. The limit is a screening setting. Review local results separately.")};
+            foot.SetBounds(18,608,920,48);foot.Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;Controls.Add(foot);
             count.ValueChanged+=delegate{ResetResults();};
+            limit.ValueChanged+=delegate{
+                if(demo==null)ResetResults();
+                else{demo.SetLimit((double)limit.Value);demo.Evaluate();ShowDecision(demo);}
+            };
             ResetResults();
         }
         void ResetResults()
         {
+            demo=null;decision.Text="";
             int n=(int)count.Value;
             for(int i=0;i<entries.Length;i++)entries[i].Visible=i<n;
             run.Top=124+34*n;summary.Top=run.Top+5;
-            table.Top=run.Top+46;table.Height=ClientSize.Height-79-table.Top;
+            table.Top=run.Top+46;table.Height=ClientSize.Height-109-table.Top;
             table.Rows.Clear();summary.Text="";
             table.Columns[9].Visible=table.Columns[10].Visible=n>2;
             run.Enabled=paths.Take(2*n).All(t=>t.Text.Trim().Length!=0);
@@ -116,22 +135,44 @@ namespace SmartMesher
         {
             count.Value=3;
             foreach(var field in paths)field.Clear();
-            using(var file=GetType().Assembly.GetManifestResourceStream("beams-summary.csv"))
+            // The built-in example runs the same screen as a live study, offline.
+            var choice=new Choice(true,(double)limit.Value);
+            ScadLira.Model source;
+            using(var stream=GetType().Assembly.GetManifestResourceStream("beams.lira.txt"))
+            using(var reader=new BinaryReader(stream))
+                source=ScadLira.Reader.ReadBytes(reader.ReadBytes((int)stream.Length),ScadLira.Dialect.Lira);
+            string[][] raw;
+            using(var file=GetType().Assembly.GetManifestResourceStream("beams-values.tsv"))
             using(var reader=new StreamReader(file))
+                raw=reader.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)
+                    .Skip(1).Select(line=>line.Split('\t')).ToArray();
+            var sets=new Sample[3][];
+            var steps=new[]{.60,.40,.25};
+            for(int i=0;i<3;i++)
             {
-                int rowCount=Fill(reader.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries));
-                summary.Text=Ui.T("Example   /   beams.lira.txt   /   0.60 → 0.40 → 0.25 m   /   744 values per mesh");
-                return rowCount;
+                sets[i]=raw.Select(a=>new Sample(int.Parse(a[0]),a[1],int.Parse(a[2]),int.Parse(a[3]),
+                    int.Parse(a[2]),0,a[4],a[5],double.Parse(a[6+i],CultureInfo.InvariantCulture))).ToArray();
+                choice.Add(new Priority(Grid.Build(Plan.Import(source),steps[i])),sets[i]);
             }
+            choice.Evaluate();ShowDecision(choice);
+            summary.Text=Ui.T("Example   /   beams.lira.txt   /   0.60 → 0.40 → 0.25 m   /   744 values per mesh");
+            demo=choice;
+            return Fill(Study.Trend(Comparison.Compare(sets[0],sets[1],source,TextWriter.Null),
+                                    Comparison.Compare(sets[1],sets[2],source,TextWriter.Null)));
+        }
+        void ShowDecision(Choice choice)
+        {
+            decision.ForeColor=choice.Pick<0?Color.FromArgb(174,65,10):Output.Teal;
+            decision.Text=choice.Message(true);
         }
         internal int LoadSummary(string dir)
         {
             var trend=Path.Combine(dir,"trend.csv");
             return Fill(File.ReadLines(File.Exists(trend)?trend:Path.Combine(dir,"summary.csv")));
         }
-        internal void ShowResults(string dir)
+        internal void ShowResults(string dir,Choice choice)
         {
-            int n=LoadSummary(dir);
+            int n=LoadSummary(dir);ShowDecision(choice);
             summary.Text=Ui.F("Comparison saved   /   {0} groups   /   {1}",n,dir);
         }
         internal CompareForm(Series series):this()
@@ -142,7 +183,8 @@ namespace SmartMesher
                 paths[i*2].Text=series.Items[i].Folder;
                 paths[i*2+1].Text=series.Items[i].SolverPath;
             }
-            ShowResults(series.Report);
+            limit.Value=(decimal)series.Decision.Limit;
+            ShowResults(series.Report,series.Decision);
         }
         int Fill(System.Collections.Generic.IEnumerable<string> lines)
         {
@@ -172,10 +214,11 @@ namespace SmartMesher
                 if(save.ShowDialog(this)!=DialogResult.OK)return;
                 try
                 {
-                    table.Rows.Clear();summary.Text="";UseWaitCursor=true;run.Enabled=false;
+                    table.Rows.Clear();decision.Text=summary.Text="";UseWaitCursor=true;run.Enabled=false;
                     var p=paths.Take(2*(int)count.Value).Select(t=>t.Text.Trim().Trim('"')).ToArray();
-                    Study.Run(p,save.FileName);
-                    ShowResults(save.FileName);
+                    var choice=new Choice(true,(double)limit.Value);
+                    Study.Run(p,save.FileName,choice);
+                    ShowResults(save.FileName,choice);
                 }
                 catch(Exception ex){Ui.Error(this,ex,"Comparison stopped");}
                 finally{UseWaitCursor=false;run.Enabled=true;}

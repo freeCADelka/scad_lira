@@ -17,6 +17,8 @@ namespace SmartMesher
         }
         public string Folder;
         public bool Loaded;
+        public readonly Choice Geometry=new Choice(false);
+        public Choice Decision;
         public readonly List<Item> Items=new List<Item>();
         public string Report {get{return Path.Combine(Folder,"comparison");}}
 
@@ -62,11 +64,13 @@ namespace SmartMesher
                         Nodes=g.Result.Nodes.Count,Ratio=g.AllCells.Max(c=>c.Ratio),Review=g.AllCells.Count(c=>c.Review),
                         Hash=SolvedMesh.Digest(Path.Combine(path,"mesh.lira.txt"))};
                     if(series.Loaded)item.RecordHash=SolvedMesh.Digest(Path.Combine(path,"refinement.txt"));
+                    series.Geometry.Add(new Priority(g));
                     series.Items.Add(item);
                     lines.Add(name+","+Numbers.F(item.Step)+","+total+","+item.Nodes+","+item.Review+","+Numbers.F(item.Ratio)+","+item.Hash);
                 }
                 cancel.ThrowIfCancellationRequested();
                 File.WriteAllLines(Path.Combine(tmp,"series.csv"),lines);
+                series.Geometry.Save(tmp);
                 Directory.Move(tmp,series.Folder);
                 return series;
             }
@@ -89,8 +93,9 @@ namespace SmartMesher
             }
         }
 
-        public string Solve(Action<int> progress,CancellationToken cancel)
+        public string Solve(Action<int> progress,CancellationToken cancel,double limit=Choice.DefaultLimit)
         {
+            var choice=new Choice(true,limit);
             Validate(cancel);
             var solver=new LiraSession();
             string stem="SM_"+Guid.NewGuid().ToString("N").Substring(0,12);
@@ -113,7 +118,9 @@ namespace SmartMesher
             }
             cancel.ThrowIfCancellationRequested();
             progress(Items.Count);
-            return Study.Run(inputs.ToArray(),Report);
+            string message=Study.Run(inputs.ToArray(),Report,choice);
+            Decision=choice;
+            return message;
         }
     }
 

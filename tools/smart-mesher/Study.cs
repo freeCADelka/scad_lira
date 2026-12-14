@@ -70,8 +70,9 @@ namespace SmartMesher
             File.WriteAllText(Path.Combine(dir,"study.md"),report.ToString());
         }
 
-        public static string Run(string[] inputs,string dest)
+        public static string Run(string[] inputs,string dest,Choice choice=null)
         {
+            if(choice==null)choice=new Choice(true);
             int n=inputs.Length/2;
             Plan.Check(n>=2 && n<=Limit && inputs.Length%2==0,"Select 2 to 6 complete runs.");
             Plan.Check(inputs.Where((v,k)=>k%2==1).Select(Path.GetFileNameWithoutExtension)
@@ -96,18 +97,24 @@ namespace SmartMesher
                     // Validate the pair and its size before any RES queries.
                     if(i==0)continue;
                     var a=runs[i-1];
-                    if(first==null)first=a.Read();
+                    if(first==null)
+                    {
+                        first=a.Read();
+                        choice.Add(new Priority(a.Grid),first);
+                    }
                     var second=run.Read();
                     var folder=n==2?tmp:Path.Combine(tmp,"pair-"+i);
                     Directory.CreateDirectory(folder);
                     pairs.Add(Comparison.WritePair(folder,a,run,first,second));
+                    choice.Add(new Priority(run.Grid),second);
                     first=second;
                     a.Grid=null;
                 }
                 if(n>2)Report(tmp,pairs,steps);
+                choice.Save(tmp);
                 foreach(var r in runs)r.Verify();
                 Directory.Move(tmp,dir);
-                return n+" meshes, "+first.Count+" values per mesh, "+(pairs[0].Length-1)+" groups.";
+                return n+" meshes, "+first.Count+" values per mesh, "+(pairs[0].Length-1)+" groups."+Environment.NewLine+choice.Message(false);
             }
             finally{if(Directory.Exists(tmp))Directory.Delete(tmp,true);}
         }

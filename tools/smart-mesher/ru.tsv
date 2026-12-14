@@ -1,5 +1,5 @@
 EN → RU	RU → EN
-SCAD LIRA    /    PREVIEW  0.6	SCAD LIRA    /    ВЕРСИЯ  0.6
+SCAD LIRA    /    PREVIEW  0.7	SCAD LIRA    /    ВЕРСИЯ  0.7
 Compare LIRA results…	Сравнить расчёты ЛИРА…
 Mesh series…	Серия сеток…
 Open file…	Открыть…
@@ -137,7 +137,7 @@ Use separately named solutions.	Используйте разные имена �
 Choose a new comparison folder.	Укажите новую папку сравнения.
 Choose a new output directory. Existing exports are protected.	Укажите новую папку. Существующие данные не перезаписываются.
 The parent directory must exist.	Родительская папка должна существовать.
-Select a 0.4 to 0.6 TXT export folder containing refinement.txt.	Выберите папку экспорта TXT версии 0.4–0.6 с файлом refinement.txt.
+Select a 0.4 to 0.7 TXT export folder containing refinement.txt.	Выберите папку экспорта TXT версии 0.4–0.7 с файлом refinement.txt.
 Invalid refinement settings.	Некорректные параметры разбиения.
 Export file hash changed. Re-export from the original.	Экспортированные данные изменились. Повторите экспорт из исходной модели.
 Comparison requires applied loads.	Для сравнения нужны заданные нагрузки.
@@ -262,3 +262,33 @@ Detached wall row at element {0}.	Несвязанный ряд стены у э
 Gap or overlap in a wall strip at element {0}.	Разрыв или наложение рядов стены у элемента {0}.
 Wall {0} exceeds the edge ratio limit. Review step and contact spacing.	У стены {0} превышено отношение сторон КЭ. Проверьте шаг и разбиение стыков.
 Plate {0} changed area during subdivision.	После разбиения изменилась площадь пластины {0}.
+
+# Mesh selection
+Change limit (%)	Порог изменения (%)
+Wall ends	Торцы стен
+Columns	Колонны
+Contacts	Опирание
+Wall rows	Ряды стен
+Next ring	2-й пояс
+Worst edge ratios   /   ! flagged zone   /   Hover for element IDs and angle errors.	Макс. отношение сторон   /   ! нужна проверка   /   Наведите курсор на ячейку, чтобы увидеть номера КЭ и отклонения углов.
+Elements {0}   /   Flags {1}\nRatio {2:0.#####}   /   FE {3}, Z = {4} m\nAngle error {5:0.#####}°   /   FE {6}, Z = {7} m	КЭ {0}   /   Замечаний {1}\nОтношение сторон {2:0.#####}   /   КЭ {3}, Z = {4} м\nОтклонение от 90° {5:0.#####}°   /   КЭ {6}, Z = {7} м
+Review selection.md before solving.	Перед расчётом проверьте selection.md.
+Only TXT models with loads can run automatically.	Авторасчёт доступен для моделей TXT с нагрузками.
+The table shows adjacent steps. Selection checks every pair from the candidate onward and needs two finer meshes. The limit is a screening setting. Review local results separately.	В таблице показаны соседние шаги. Для отбора нужны две более мелкие сетки. Проверяются все пары, начиная с кандидата. Порог задаёт пользователь. Местные эффекты проверьте отдельно.
+No candidate	Нет подходящей сетки
+Candidate for review	Кандидат для проверки
+Geometry only	Только по геометрии
+{0} m	{0} м
+Max {0:0.##}%   /   #{1} → #{2}   /   case {3}, {4} {5}, ID {6}, node {7}	Макс. {0:0.##}%   /   №{1} → №{2}   /   загр. {3}, {4} {5}, №{6}, узел {7}
+Review critical cells	Проверьте КЭ в критических зонах
+Review finer reference cells	Проверьте КЭ более мелких сеток
+Two finer meshes required	Нужны две более мелкие сетки
+Change exceeds limit	Превышен порог изменений
+No measurable response	Нет измеримого отклика
+Near-zero peak with nonzero change	Изменение при почти нулевом максимуме
+The change limit must be between 0.01 and 100 percent.	Укажите порог изменения от 0,01 до 100 %.
+Invalid wall row.	Ошибка в ряду КЭ стены.
+Missing support station.	Отсутствует линия сетки у опоры.
+Inconsistent selection inputs.	Несогласованные данные для отбора сетки.
+No result locations.	Нет контрольных точек.
+Different result locations.	Контрольные точки не совпадают.

@@ -308,6 +308,61 @@ namespace SmartMesher
             Test(File.ReadLines(Path.Combine(outputDir,"study.md")).Count(l=>l.StartsWith("## "))==4,"Report all four three-mesh windows");
         }
 
+        static Priority Plain(double step,string extra="")
+        {
+            return new Priority(Grid.Build(Plan.Parse(Base+extra),step));
+        }
+        static Choice Screen(params double[] values)
+        {
+            var c=new Choice(true);
+            for(int i=0;i<values.Length;i++)
+                c.Add(Plain(1.25/(i+2)),new[]{new Sample(1,"beam",27,5,100+i,1,"Qz","tf",values[i])});
+            c.Evaluate();
+            return c;
+        }
+        static void ChoiceChecks(string root)
+        {
+            var cut=Grid.Build(Plan.Parse(Base+"opening 1 1 3 2"),.25);
+            Test(new Priority(cut).Rim.Count==cut.Cells.Count(x=>x.Border)+4,"Corner-only contacts at four opening corners");
+            var straight=Plain(.25,"wall 1 1 3 1");
+            var split=Plain(.25,"wall 1 1 2 1\nwall 2 1 3 1");
+            Test(straight.Ends.Count==8 && split.Ends.Count==8,"Straight wall seams do not add ends");
+            var joint=Plain(.25,"wall 1 1 3 1\nwall 2 1 2 2");
+            Test(joint.Ends.Count==16 && joint.Ring.Count>0,"T intersection and three wall tips");
+            var col=Grid.Build(Plan.Parse(Base+"column 2 1.5 .5 .5"),.25);
+            Test(new Priority(col).Columns.Count==col.Cells.Count(x=>x.Shape.Intersects(col.Input.Guides.Single())),"Column footprint includes corner-touching cells");
+            var pair=new Choice(false);
+            pair.Add(Plain(.25));pair.Add(Plain(.125));pair.Evaluate();
+            Test(pair.Pick==0 && pair.Reasons[1]=="higher_element_count","Tie favors fewer elements");
+            pair.Meshes[0].Rim.Ratio+=.009;pair.Evaluate();
+            Test(pair.Pick==0,"Tiny ratio changes stay in the same band");
+            pair.Meshes[0].Rim.Ratio+=.002;pair.Evaluate();
+            Test(pair.Pick==1 && pair.Reasons[0]=="higher_rim_ratio","Perimeter outweighs cost");
+            pair.Meshes[0].Rim.Add(1,0,1.61,0,15,1.6);
+            pair.Meshes[1].Rim.Add(1,0,1,15.01,15,1.6);pair.Evaluate();
+            Test(pair.Pick==-1 && pair.Reasons.All(x=>x=="critical_geometry"),"Reject poor perimeter ratio or angle");
+            var c=Screen(92,96,100);
+            Test(c.Pick==-1 && c.Reasons[0]=="above_limit" && c.Worst.A==0 && c.Worst.B==2 && Near(c.Worst.Percent,8),
+                "Cumulative drift blocks two individually small changes");
+            c.SetLimit(8);c.Evaluate();
+            Test(c.Pick==0 && c.Reasons[0]=="candidate","Inclusive user limit and matching source with different child IDs");
+            c.Meshes[2].Ends.Add(1,0,1,.1,.00001,1.6);c.Evaluate();
+            Test(c.Pick==-1 && c.Reasons[0]=="reference_geometry","Flagged finer wall end disqualifies reference");
+            Test(Screen(98,100).Pick==-1,"One finer run is insufficient");
+            Test(Screen(0,0,0).Reasons[0]=="no_signal","No evidence in all-zero samples");
+            Test(Screen(1,0,0).Reasons[0]=="unresolved_peak","Nonzero change at zero peak");
+            Test(Screen(100,96,104).Pick==-1,"Unstable finer references block an apparently stable candidate");
+            Reject(()=>new Choice(true,0),"change limit");
+            Reject(()=>new Choice(true,101),"change limit");
+            var later=Screen(70,98,99,100);
+            Test(later.Pick==1 && later.Worst.A==1 && later.Worst.B==3,"Later stable suffix excludes coarse outlier");
+            var dest=Path.Combine(root,"choice");
+            Directory.CreateDirectory(dest);later.Save(dest);
+            Test(File.ReadAllLines(Path.Combine(dest,"response-screen.csv")).Length==7 &&
+                File.ReadAllLines(Path.Combine(dest,"zones.csv")).All(l=>l.Split(',').Length==11) &&
+                File.ReadAllText(Path.Combine(dest,"selection.md")).Contains("Candidate for review"),"All pairs and empty zones exported");
+        }
+
         static Series CheckSeries(string root)
         {
             var token=System.Threading.CancellationToken.None;
@@ -338,6 +393,11 @@ namespace SmartMesher
             Test(runs.SequenceEqual(new[]{0,1,2}) && result.Items.Select(x=>x.Cells).SequenceEqual(new[]{1287,2574,5852}),"Three independent refinements from one source");
             Test(first==g.Members.Contacts.Last().First && g.AllCells.Count()==1287,"Series preserves preview contacts");
             Test(File.ReadAllLines(Path.Combine(result.Folder,"series.csv")).Length==4 && result.Items.All(x=>x.Review==0),"Manifest and review counts");
+            var zones=result.Geometry.Meshes[0];
+            Test(zones.Rim.Count==252 && zones.Ends.Count==6 && zones.Columns.Count==19 &&
+                zones.Faces.Count==90 && zones.Contact.Count==196,"Stacked wall rows, footprint and perimeter");
+            Test(result.Geometry.Pick==1 && result.Geometry.Reasons[0]=="higher_wall_row_ratio" &&
+                result.Geometry.Reasons[2]=="higher_element_count","Balanced geometry ranking on the three-level model");
             result.Validate(token);
             string mesh=Path.Combine(result.Items[1].Folder,"mesh.lira.txt");
             var saved=File.ReadAllBytes(mesh);
@@ -396,12 +456,16 @@ namespace SmartMesher
                         var table=dialog.Controls.OfType<DataGridView>().Single();
                         Test(table.Columns[8].HeaderText=="Узел" && table.Rows[0].Cells[1].Value.ToString()=="узел" &&
                             table.Rows[0].Cells[10].Value.ToString()=="снизилась","Russian results and trends");
+                        Test(dialog.Controls["Decision"].Text.Contains("40,96%") &&
+                            dialog.Controls["Decision"].Text.Contains("узел 5"),"Russian decision uses source node and decimal comma");
                         Capture(dialog,"comparison-ru");
                     }
                     using(var series=new SeriesForm(grid))
                     {
                         series.Display(set);
                         Test(series.Controls.OfType<DataGridView>().Single().Rows.Count==3,"Series table render");
+                        var row=series.Controls.OfType<DataGridView>().Single().Rows[0];
+                        Test(row.Cells[7].ToolTipText.Contains("КЭ 1627") && row.Cells[4].Value.ToString()=="1,000","Localized zone statistics");
                         Capture(series,"series-ru");
                         series.Controls.OfType<TextBox>().Single(t=>!t.ReadOnly).Text="0.5 0.4";
                         Test(!series.Controls.OfType<Button>().Single(b=>b.Text.Contains("ЛИРА")).Enabled,"Step edits invalidate prepared solver job");
@@ -488,11 +552,12 @@ namespace SmartMesher
                 BeamChecks(root);
                 LocalChecks(root);
                 SampleChecks(root);
+                ChoiceChecks(root);
                 Application.EnableVisualStyles();
                 using(var dialog=new CompareForm())
                 {
                     Test(dialog.LoadSummary(root)==1,"Comparison table render");
-                    var meshes=dialog.Controls.OfType<NumericUpDown>().Single();
+                    var meshes=dialog.Controls.OfType<NumericUpDown>().Single(x=>x.Name=="Meshes");
                     meshes.Value=2;
                     Test(dialog.LoadSummary(root)==1 && !dialog.Controls.OfType<DataGridView>().Single().Columns[10].Visible,"Pair mode hides trends");
                     meshes.Value=6;
@@ -500,6 +565,12 @@ namespace SmartMesher
                     Test(dialog.ShowExample()==36 && meshes.Value==3,"Built-in comparison from three solved models");
                     var grid=dialog.Controls.OfType<DataGridView>().Single();
                     Test(grid.Rows.Cast<DataGridViewRow>().Count(r=>r.Cells[10].Value.ToString()=="larger")==18,"Solved example preserves growing changes");
+                    var limit=(NumericUpDown)dialog.Controls.Find("Limit",true).Single();
+                    var message=dialog.Controls["Decision"];
+                    Test(limit.Value==5 && message.Text.Contains("No candidate") && message.Text.Contains("40.96%"),"Default example decline");
+                    limit.Value=41;
+                    Test(message.Text.Contains("Candidate for review") && message.Text.Contains("#1"),"Interactive offline threshold");
+                    limit.Value=5;
                     string example=Environment.GetEnvironmentVariable("MESHER_COMPARISON");
                     if(!string.IsNullOrEmpty(example))
                     {

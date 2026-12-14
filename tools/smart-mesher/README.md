@@ -2,7 +2,7 @@
 
 # Smart Mesher
 
-**Available · Preview 0.6.0 · Windows x64**
+**Available · Preview 0.7.0 · Windows x64**
 
 [Download Smart Mesher](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip) · [Checksums](https://github.com/jatvardur28/scad_lira/blob/main/downloads/SHA256.md) · [Model Converter](https://github.com/jatvardur28/scad_lira/tree/main/tools/converter)
 
@@ -10,7 +10,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.6** · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.7** · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
@@ -147,7 +147,7 @@ Limits include 120,000 candidate cells across the entire stack including voids, 
 
 1. Build a single mesh to check the model and the refinement settings. Open **Mesh series**. Enter two to six strictly decreasing spacings in metres separated by spaces. Both decimal points and commas are accepted.
 2. Select **Build series** and name a new folder. Each run starts from the same model. Smart Mesher checks that each smaller spacing produces more slab cells. A failed build leaves no partial series.
-3. Inspect `series.csv`, then review the contacts, load balance and warnings in `mesh-1`, `mesh-2` and subsequent folders. Plan inputs can be exported for inspection. Automatic solving requires a supported TXT model with explicit loads.
+3. Inspect `selection.md` and `series.csv`, then review the contacts, load balance and warnings in `mesh-1`, `mesh-2` and subsequent folders. Plan inputs can be exported for inspection. Automatic solving requires a supported TXT model with explicit loads.
 4. To run the checked series, choose **Solve in LIRA 2024** and confirm. Use a short local output path. Save other work before starting and leave LIRA alone while the series runs. The program imports new copies under unique names, runs one analysis at a time and checks each result against the expected mesh. The documents remain open in LIRA.
 5. The results window opens after the last successful analysis. The `comparison` folder contains the study or two-run comparison described below. An `SM_*.csv` file maps each export to its solver name. The `_input` suffix identifies the intermediate import copy.
 
@@ -155,13 +155,34 @@ Limits include 120,000 candidate cells across the entire stack including voids, 
 
 This preview uses the installed LIRA-SAPR 2024 x64 automation server and the result reader requirements below. The application does not choose design loads, certify convergence or automatically select a final mesh. The synthetic **Three levels** input completed an end-to-end series at 0.60, 0.40 and 0.25 m in LIRA-SAPR 2024 R2.3. All 36 trend directions and reported maximum locations matched the independent runs.
 
+## Select a mesh
+
+**Mesh series** ranks the spacings you enter. The highlighted row is provisional until the analyses finish. Hover over a zone for its element count, flags, worst ratio and angle error, element IDs and elevations. **Review** counts slab warnings from the original mesh report. Each **!** marks a separate zone check. A cell can belong to multiple zones.
+
+1. Check the perimeter first, including openings and slabs touching a corner of the boundary. The largest edge divided by the shortest must stay within 1.6 and each angle within 15° of 90° for this screen.
+2. Check slab cells touching wall ends, turns, junctions and columns, all direct support contacts, and wall elements next to the slab. The ratio limit stays at 1.6. Direct support cells must be rectangular within 0.00001°. Wall elements are rectangular by construction. A straight seam between panels on the same side of the slab does not create an extra wall end. Column bars use their actual node, while plan guides use the specified footprint.
+3. Among the remaining options, keep the best perimeter angle, then perimeter ratio. Next consider the worst ratio at wall ends or columns, all contacts and adjoining wall rows in that order. Then check the angle and ratio of the next ring around wall ends and columns. At each step retain meshes within 0.1° or 0.01 in ratio of the best remaining value. Resolve ties by the fraction of span cells flagged, then total element count, then input order. Ring and span flags use a ratio of 2 and a 15° angle deviation.
+
+For a **solved** comparison, each candidate needs at least two finer references. The candidate and every finer mesh must pass the critical geometry checks. All pairs in that set, including nonadjacent pairs, must pass the response check before ranking. A pair alone can be compared but cannot yield a recommendation.
+
+For each case, member or node kind, component and unit, the numerator is the greatest absolute difference at matching source locations. The denominator is the largest absolute value in that group on the finer mesh. A peak at or below 1e-10 leaves the percentage blank. Any nonzero difference against such a peak blocks the candidate. A set without any measurable response also produces no candidate. The **Change limit (%)** defaults to 5 and accepts 0.01–100. These screening settings are heuristics. The engineer must check convergence, loads, shell behavior, reactions and design requirements independently.
+
+| File | What to inspect |
+| --- | --- |
+| `selection.md` | Decision and reason for each run. After an automatic study, open `comparison/selection.md` for the solved decision. The series root keeps the geometry-only ranking. |
+| `selection.csv` | Machine-readable decision per mesh, with the change limit for solved studies. |
+| `zones.csv` | Zone counts, flags, worst ratios and angle errors with element IDs and levels. |
+| `response-screen.csv` | Every solved pair and group, including the controlling source ID, node, change, peak and limit check. |
+
+**Try the example.** Three spacings of 0.60, 0.40 and 0.25 m give 2,166, 4,355 and 9,943 elements. Geometry favors 0.40 m. Its worst wall row ratio of 1.250 is close to 1.248 on the finest run. The solved example gives **no candidate at 5%**. In case 2, beam 27 at node 5 has a Qz change of 1.88606 tf from the first mesh to the last. The finer group peak is 4.60494 tf, so the change is 40.96%. Adjacent comparisons alone show 23.11% and 23.21%. Change the threshold in the built-in example to explore the decision without running a solver.
+
 ## Compare LIRA solutions
 
 ![Three mesh sizes and the largest changes between consecutive solutions](comparison.png)
 
-Open **Compare LIRA results → Show solved example** to inspect [36 groups](beams-summary.csv) without a solver. This study uses three actual solutions of the synthetic three-level model. For new runs, Smart Mesher reads completed solutions through the installed [LIRA results API](https://help.liraland.com/ru-ru/extensions/lira-fem-res-api.html). Use the automatic series above or compare existing runs with the manual workflow below.
+Open **Compare LIRA results → Show solved example** to inspect [36 groups](beams-summary.csv) without a solver. The app reads [744 values per mesh](beams-values.tsv) from three LIRA solutions of the synthetic three-level model. For new runs, Smart Mesher reads completed solutions through the installed [LIRA results API](https://help.liraland.com/ru-ru/extensions/lira-fem-res-api.html). Use the automatic series above or compare existing runs with the manual workflow below.
 
-1. Export two to six meshes from the same **loaded TXT model** using the same refinement options. Use separate new folders and keep all files together. Each successive mesh needs a smaller target spacing and more slab cells. Version 0.6 reads 0.4, 0.5 and 0.6 export folders.
+1. Export two to six meshes from the same **loaded TXT model** using the same refinement options. Use separate new folders and keep all files together. Each successive mesh needs a smaller target spacing and more slab cells. Version 0.7 reads export folders from versions 0.4 through 0.7.
 2. Import each folder’s `mesh.lira.txt` into LIRA-SAPR 2024 x64. Keep the original numbering, loads, units and model settings. Give the runs distinct names such as `Beam060`, `Beam040` and `Beam025`. Solve each model and keep its solver files.
 3. In **Compare LIRA results**, set **Meshes** and fill the rows from coarse to fine. Browse to each export’s `refinement.txt` on the left and the solver-generated TXT on the right, for example `%PUBLIC%\Documents\LIRA SAPR\LIRA SAPR 2024\Data\Beam060.txt`. Choose **Compare and save** and name a new folder.
 4. For three or more meshes, read **study.md** for every step. The desktop table shows the last two intervals. Compare **Prior |Δ|** with **Last |Δ|**. Orange marks a larger absolute difference. Hover over the trend for the prior location. A maximum can move between members or nodes.
@@ -207,7 +228,7 @@ Use `series` to build all variants. The first command only exports the meshes. T
 
 ```bat
 smart-mesher.exe series lira beams.lira.txt "0.60 0.40 0.25" Meshes
-smart-mesher.exe series lira beams.lira.txt "0.60 0.40 0.25" SolvedMeshes --solve
+smart-mesher.exe series lira beams.lira.txt "0.60 0.40 0.25" SolvedMeshes --solve --limit=5
 ```
 
 For existing solved runs, pass the **export folders** on the command line.
@@ -215,10 +236,10 @@ For existing solved runs, pass the **export folders** on the command line.
 ```bat
 set "DATA=%PUBLIC%\Documents\LIRA SAPR\LIRA SAPR 2024\Data"
 smart-mesher.exe compare Coarse "%DATA%\Beam060.txt" Fine "%DATA%\Beam040.txt" Comparison
-smart-mesher.exe compare Coarse "%DATA%\Beam060.txt" Fine "%DATA%\Beam040.txt" Dense "%DATA%\Beam025.txt" Study
+smart-mesher.exe compare Coarse "%DATA%\Beam060.txt" Fine "%DATA%\Beam040.txt" Dense "%DATA%\Beam025.txt" Study --limit=5
 ```
 
-Exit code 0 indicates a completed export. Exit code 2 reports a rejected input or export error. To compile from the full repository run `tools\smart-mesher\build.cmd`. Append `test` for the regression suite.
+For `compare` or `series` with `--solve`, put the optional `--limit=5` argument last. Exit code 0 indicates a completed export, including studies with no candidate. Check `selection.csv` for the decision. Exit code 2 reports a rejected input or export error. To compile from the full repository run `tools\smart-mesher\build.cmd`. Append `test` for the regression suite.
 
 ## Checked examples
 
@@ -240,4 +261,4 @@ Exit code 0 indicates a completed export. Exit code 2 reports a rejected input o
 
 The multi-level, setback, faceted, courtyard, rotated and spring-supported slab examples passed an independent geometry check on serialized coordinates and connectivity. Live SCAD import remains unverified. Check the solver model separately after import.
 
-[Previous 0.5 guide and test set](https://github.com/jatvardur28/scad_lira/tree/da34b51a48189ee76492d200960e524e1b975594/tools/smart-mesher) · [0.4 guide and test set](https://github.com/jatvardur28/scad_lira/tree/55985c7da36b16644ee840d154277591b1b9ee7a/tools/smart-mesher) · [0.3 guide and test set](https://github.com/jatvardur28/scad_lira/tree/d259ecd225fcdc852e1d62655583edd2773dd59b/tools/smart-mesher) · [0.2 guide and test set](https://github.com/jatvardur28/scad_lira/tree/687ebf022d72ac1a87f1fa3058dbd6d0ff23fdbe/tools/smart-mesher) · [0.1 guide and test set](https://github.com/jatvardur28/scad_lira/tree/b49ea3362c5919f5ea747c652bd320b82da54624/tools/smart-mesher)
+[Previous 0.6 guide and test set](https://github.com/jatvardur28/scad_lira/tree/7edf9878a90e4ca8d930032ca5c75ae488bfe120/tools/smart-mesher) · [0.5 guide and test set](https://github.com/jatvardur28/scad_lira/tree/da34b51a48189ee76492d200960e524e1b975594/tools/smart-mesher) · [0.4 guide and test set](https://github.com/jatvardur28/scad_lira/tree/55985c7da36b16644ee840d154277591b1b9ee7a/tools/smart-mesher) · [0.3 guide and test set](https://github.com/jatvardur28/scad_lira/tree/d259ecd225fcdc852e1d62655583edd2773dd59b/tools/smart-mesher) · [0.2 guide and test set](https://github.com/jatvardur28/scad_lira/tree/687ebf022d72ac1a87f1fa3058dbd6d0ff23fdbe/tools/smart-mesher) · [0.1 guide and test set](https://github.com/jatvardur28/scad_lira/tree/b49ea3362c5919f5ea747c652bd320b82da54624/tools/smart-mesher)

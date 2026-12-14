@@ -207,26 +207,35 @@ namespace SmartMesher
         {
             try
             {
+                double limit=Choice.DefaultLimit;
+                if(args.Length>=6 && (args[0]=="series" || args[0]=="compare") && args.Last().StartsWith("--limit=",StringComparison.Ordinal))
+                {
+                    limit=Numbers.D(args.Last().Substring(8));
+                    Plan.Check(limit>=.01 && limit<=100,"The change limit must be between 0.01 and 100 percent.");
+                    args=args.Take(args.Length-1).ToArray();
+                    Plan.Check(args[0]=="compare" || args.Skip(5).Contains("--solve"),"Use --limit only with solved runs.");
+                }
                 if(args.Length>0 && args[0]=="series")
                 {
                     Plan.Check(args.Length>=5 && args.Length<=7 &&
                         args.Skip(5).All(a=>a=="--refine" || a=="--local" || a=="--solve") &&
                         args.Skip(5).Distinct().Count()==args.Length-5 && !(args.Contains("--refine") && args.Contains("--local")),
-                        "smart-mesher series plan|lira|scad INPUT \"0.60 0.40 0.25\" NEW_FOLDER [--refine|--local] [--solve]");
+                        "smart-mesher series plan|lira|scad INPUT \"0.60 0.40 0.25\" NEW_FOLDER [--refine|--local] [--solve] [--limit=5]");
                     bool solve=args.Skip(5).Contains("--solve");
                     var input=Plan.Load(args[2],args[1]);
                     Plan.Check(!solve || (input.Recipe==null && input.Original.Loads.Count>0),"Automatic solution requires a loaded TXT model.");
                     var series=Series.Prepare(input,args[3],args.Skip(5).Contains("--refine"),args.Skip(5).Contains("--local"),
                         args[4],i=>Console.WriteLine("Building mesh "+(i+1)),System.Threading.CancellationToken.None);
                     Console.WriteLine("See series.csv in "+series.Folder);
-                    if(solve)Console.WriteLine(series.Solve(i=>Console.WriteLine(i<series.Items.Count?"Solving mesh "+(i+1):"Comparing results"),System.Threading.CancellationToken.None));
+                    Console.WriteLine(series.Geometry.Message(false));
+                    if(solve)Console.WriteLine(series.Solve(i=>Console.WriteLine(i<series.Items.Count?"Solving mesh "+(i+1):"Comparing results"),System.Threading.CancellationToken.None,limit));
                     return 0;
                 }
                 if(args.Length>0 && args[0]=="compare")
                 {
                     Plan.Check(args.Length>=6 && args.Length<=2*Study.Limit+2 && args.Length%2==0,
-                        "smart-mesher compare EXPORT1 SOLVER1.txt EXPORT2 SOLVER2.txt [EXPORT3 SOLVER3.txt ...] NEW_FOLDER (2 to 6 runs)");
-                    Console.WriteLine(Study.Run(args.Skip(1).Take(args.Length-2).ToArray(),args.Last()));
+                        "smart-mesher compare EXPORT1 SOLVER1.txt EXPORT2 SOLVER2.txt [EXPORT3 SOLVER3.txt ...] NEW_FOLDER [--limit=5] (2 to 6 runs)");
+                    Console.WriteLine(Study.Run(args.Skip(1).Take(args.Length-2).ToArray(),args.Last(),new Choice(true,limit)));
                     return 0;
                 }
                 Plan.Check(args.Length==4 || (args.Length==5 && (args[4]=="--refine" || args[4]=="--local")),"smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine|--local]");
