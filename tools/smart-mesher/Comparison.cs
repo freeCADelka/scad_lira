@@ -31,15 +31,15 @@ namespace SmartMesher
             string source=Path.Combine(dir,"original.lira.txt");
             Writer.Save(g.Input.Original,Dialect.Lira,source);
             File.WriteAllLines(Path.Combine(dir,"refinement.txt"),new[]{
-                "Smart Mesher 0.4",Numbers.F(g.Step),g.LocalMode?"local":g.Refine?"refine":"standard",
+                "Smart Mesher 0.5",Numbers.F(g.Step),g.LocalMode?"local":g.Refine?"refine":"standard",
                 Digest(source),Digest(Path.Combine(dir,"mesh.lira.txt"))});
         }
         internal static Grid Rebuild(string dir)
         {
             var settings=Path.Combine(dir,"refinement.txt");
-            Plan.Check(File.Exists(settings) && new FileInfo(settings).Length<500,"Select a 0.4 TXT export folder containing refinement.txt.");
+            Plan.Check(File.Exists(settings) && new FileInfo(settings).Length<500,"Select a 0.4 or 0.5 TXT export folder containing refinement.txt.");
             var lines=File.ReadAllLines(settings);
-            Plan.Check(lines.Length==5 && lines[0]=="Smart Mesher 0.4" && new[]{"local","refine","standard"}.Contains(lines[2]),"Invalid refinement settings.");
+            Plan.Check(lines.Length==5 && (lines[0]=="Smart Mesher 0.4" || lines[0]=="Smart Mesher 0.5") && new[]{"local","refine","standard"}.Contains(lines[2]),"Invalid refinement settings.");
             var initial=Path.Combine(dir,"original.lira.txt");var mesh=Path.Combine(dir,"mesh.lira.txt");
             Plan.Check(lines[3]==Digest(initial) && lines[4]==Digest(mesh),"Export file hash changed. Re-export from the original.");
             var input=Plan.Import(Reader.Read(initial,Dialect.Lira));
@@ -229,54 +229,39 @@ namespace SmartMesher
             }
             return rows.ToArray();
         }
-        public static string Run(string folderA,string dataA,string folderB,string dataB,string dest)
+        internal static string[] WritePair(string tmp,SolvedMesh a,SolvedMesh b,IList<Sample> first,IList<Sample> second)
         {
-            string dir=Path.GetFullPath(dest).TrimEnd(Path.DirectorySeparatorChar);
-            string parent=Path.GetDirectoryName(dir);
-            Plan.Check(Directory.Exists(parent) && !File.Exists(dir) && !Directory.Exists(dir),"Choose a new comparison folder.");
-            var a=SolvedMesh.Open(folderA,dataA);var b=SolvedMesh.Open(folderB,dataB);
-            Plan.Check(!string.Equals(a.Name,b.Name,StringComparison.OrdinalIgnoreCase),"Use two separately named solutions.");
-            SolvedMesh.Pair(a.Grid,b.Grid);
-            var first=a.Read();var second=b.Read();
-            a.Verify();b.Verify();
-            var tmp=Path.Combine(parent,".comparison-"+Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(tmp);
-            try
+            string[] summary;
+            using(var w=new StreamWriter(Path.Combine(tmp,"samples.csv"),false,new UTF8Encoding(true)))
+                summary=Compare(first,second,a.Grid.Input.Original,w);
+            File.WriteAllLines(Path.Combine(tmp,"summary.csv"),summary);
+            var report=new StringBuilder("# Mesh comparison / LIRA-SAPR 2024\r\n\r\n");
+            foreach(var run in new[]{a,b})
             {
-                string[] summary;
-                using(var w=new StreamWriter(Path.Combine(tmp,"samples.csv"),false,new UTF8Encoding(true)))
-                    summary=Compare(first,second,a.Grid.Input.Original,w);
-                File.WriteAllLines(Path.Combine(tmp,"summary.csv"),summary);
-                var report=new StringBuilder("# Mesh comparison / LIRA-SAPR 2024\r\n\r\n");
-                foreach(var run in new[]{a,b})
-                {
-                    report.AppendLine("## "+run.Name).AppendLine(run.Grid.Summary()).AppendLine();
-                    report.AppendLine("Target spacing in m = "+Numbers.F(run.Grid.Step));
-                    report.AppendLine("Solver input SHA-256 = "+run.InputHash);
-                    report.AppendLine("Protocol SHA-256 = "+SolvedMesh.Digest(run.Protocol));
-                    foreach(string warning in run.Warnings)report.AppendLine("- "+warning);
-                    report.AppendLine();
-                }
-                string result=first.Count+" paired values in "+(summary.Length-1)+" groups.";
-                report.AppendLine(result).AppendLine();
-                report.AppendLine("Translations in mm use global axes. Member N and Qz are in tf and My is in tf m, in the original local axes. Match points by original member and end node.");
-                report.AppendLine("The summary divides the largest absolute difference by the largest fine magnitude within each case, member kind and component. Percentages are blank for peaks at or below 1e-10 in the reported unit.");
-                report.AppendLine().AppendLine("| Case | Kind | Component | Unit | Max absolute change | Fine peak | Change / peak (%) | Source ID | Node |");
-                report.AppendLine("| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |");
-                foreach(var line in summary.Skip(1))
-                {
-                    var fields=line.Split(',');
-                    foreach(int k in new[]{5,6,7})
-                        if(fields[k]!="")fields[k]=Numbers.D(fields[k]).ToString("G5",CultureInfo.InvariantCulture);
-                    report.AppendLine("| "+string.Join(" | ",new[]{0,1,2,3,5,6,7,8,9}.Select(k=>fields[k]))+" |");
-                }
+                report.AppendLine("## "+run.Name).AppendLine(run.Grid.Summary()).AppendLine();
+                report.AppendLine("Target spacing in m = "+Numbers.F(run.Grid.Step));
+                report.AppendLine("Solver input SHA-256 = "+run.InputHash);
+                report.AppendLine("Protocol SHA-256 = "+SolvedMesh.Digest(run.Protocol));
+                foreach(string warning in run.Warnings)report.AppendLine("- "+warning);
                 report.AppendLine();
-                report.AppendLine("Review the full samples.csv. Two resolutions cannot prove convergence. Shell stresses, reactions and interior beam extrema are outside this comparison.");
-                File.WriteAllText(Path.Combine(tmp,"comparison.md"),report.ToString());
-                Directory.Move(tmp,dir);
-                return result;
             }
-            finally{if(Directory.Exists(tmp))Directory.Delete(tmp,true);}
+            string result=first.Count+" paired values in "+(summary.Length-1)+" groups.";
+            report.AppendLine(result).AppendLine();
+            report.AppendLine("Translations in mm use global axes. Member N and Qz are in tf and My is in tf m, in the original local axes. Match points by original member and end node.");
+            report.AppendLine("The summary divides the largest absolute difference by the largest fine magnitude within each case, member kind and component. Percentages are blank for peaks at or below 1e-10 in the reported unit.");
+            report.AppendLine().AppendLine("| Case | Kind | Component | Unit | Max absolute change | Fine peak | Change / peak (%) | Source ID | Node |");
+            report.AppendLine("| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |");
+            foreach(var line in summary.Skip(1))
+            {
+                var fields=line.Split(',');
+                foreach(int k in new[]{5,6,7})
+                    if(fields[k]!="")fields[k]=Numbers.D(fields[k]).ToString("G5",CultureInfo.InvariantCulture);
+                report.AppendLine("| "+string.Join(" | ",new[]{0,1,2,3,5,6,7,8,9}.Select(k=>fields[k]))+" |");
+            }
+            report.AppendLine();
+            report.AppendLine("Review the full samples.csv. Two resolutions cannot prove convergence. Shell stresses, reactions and interior beam extrema are outside this comparison.");
+            File.WriteAllText(Path.Combine(tmp,"comparison.md"),report.ToString());
+            return summary;
         }
     }
 }

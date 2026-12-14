@@ -9,7 +9,9 @@ namespace SmartMesher
 {
     internal sealed class CompareForm : Form
     {
-        readonly TextBox[] paths=new TextBox[4];
+        readonly TextBox[] paths=new TextBox[2*Study.Limit];
+        readonly Panel[] entries=new Panel[Study.Limit];
+        readonly NumericUpDown count=new NumericUpDown{Minimum=2,Maximum=Study.Limit,Value=3};
         readonly Label summary=new Label();
         readonly DataGridView table=new DataGridView();
         readonly Button run=new Button();
@@ -19,29 +21,39 @@ namespace SmartMesher
             Text="Smart Mesher   /   Compare LIRA results";
             Font=new Font("Segoe UI",10);ForeColor=Output.Ink;BackColor=Color.White;
             AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(956,658);MinimumSize=new Size(900,600);
+            ClientSize=new Size(956,658);MinimumSize=new Size(975,620);
             var banner=new Panel{Height=54,Width=ClientSize.Width,Dock=DockStyle.Top,BackColor=Output.Ink};
             Controls.Add(banner);
-            var head=new Label{Text="   Compare two solved meshes",BackColor=Output.Ink,ForeColor=Color.White,
+            var head=new Label{Text="   Compare solved meshes",BackColor=Output.Ink,ForeColor=Color.White,
                 Dock=DockStyle.Left,Width=560,TextAlign=ContentAlignment.MiddleLeft,Font=new Font(Font.FontFamily,15,FontStyle.Bold)};
             banner.Controls.Add(head);
             var example=new Button{Text="Show solved example",FlatStyle=FlatStyle.Flat,BackColor=Output.Teal,ForeColor=Color.White};
             example.SetBounds(ClientSize.Width-220,10,200,34);example.Anchor=AnchorStyles.Top|AnchorStyles.Right;
             example.FlatAppearance.BorderSize=0;example.Click+=delegate{ShowExample();};
             banner.Controls.Add(example);
-            var intro=new Label{Text="Use two exports from one original model. For each run, select refinement.txt and the matching solver TXT in LIRA's Data folder."};
-            intro.SetBounds(18,65,913,41);Controls.Add(intro);
-            string[] names={"Coarse export","Coarse solver TXT","Fine export","Fine solver TXT"};
-            for(int i=0;i<names.Length;i++)
+            var intro=new Label{Text="Coarse to fine   /   Select refinement.txt and its solver TXT for each export of the same model."};
+            intro.SetBounds(18,66,705,25);Controls.Add(intro);
+            var label=new Label{Text="Meshes"};label.SetBounds(746,66,62,24);Controls.Add(label);
+            count.SetBounds(812,63,62,25);Controls.Add(count);
+            var left=new Label{Text="     Export folder",ForeColor=Output.Teal};
+            var right=new Label{Text="LIRA solver TXT   /   Data",ForeColor=Output.Teal};
+            left.SetBounds(34,96,260,22);right.SetBounds(487,96,366,22);
+            Controls.Add(left);Controls.Add(right);
+            for(int i=0;i<entries.Length;i++)
             {
-                int k=i,y=107+i*37;
-                var label=new Label{Text=names[i]};label.SetBounds(18,y+4,147,25);Controls.Add(label);
-                var path=paths[i]=new TextBox();
-                path.SetBounds(166,y,666,25);path.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top;Controls.Add(path);
-                path.TextChanged+=delegate{table.Rows.Clear();summary.Text="";run.Enabled=paths.All(t=>t!=null && t.Text.Trim().Length!=0);};
-                var browse=new Button{Text="Browse…",FlatStyle=FlatStyle.Flat,BackColor=Output.Interior};
-                browse.FlatAppearance.BorderSize=0;browse.SetBounds(844,y-1,93,28);browse.Anchor=AnchorStyles.Top|AnchorStyles.Right;
-                browse.Click+=delegate{Browse(k);};Controls.Add(browse);
+                var panel=entries[i]=new Panel();
+                panel.SetBounds(18,120+i*34,919,33);Controls.Add(panel);
+                var number=new Label{Text=(i+1).ToString()};number.SetBounds(1,4,26,23);panel.Controls.Add(number);
+                for(int j=0;j<2;j++)
+                {
+                    int k=2*i+j,x=30+j*439;
+                    var path=paths[k]=new TextBox();
+                    path.SetBounds(x,2,350,25);panel.Controls.Add(path);
+                    path.TextChanged+=delegate{ResetResults();};
+                    var browse=new Button{Text="Browse…",FlatStyle=FlatStyle.Flat,BackColor=Output.Interior};
+                    browse.FlatAppearance.BorderSize=0;browse.SetBounds(x+356,1,77,27);
+                    browse.Click+=delegate{Browse(k);};panel.Controls.Add(browse);
+                }
             }
             run.Text="Compare and save…";run.SetBounds(18,262,192,35);
             run.Enabled=false;run.FlatStyle=FlatStyle.Flat;run.BackColor=Output.Teal;run.ForeColor=Color.White;run.FlatAppearance.BorderSize=0;
@@ -59,7 +71,7 @@ namespace SmartMesher
             table.ColumnHeadersHeight=34;table.EnableHeadersVisualStyles=false;
             table.ColumnHeadersDefaultCellStyle.BackColor=Output.Ink;table.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
             table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
-            foreach(string header in new[]{"Case","Kind","Value","Unit","Max |Δ|","Fine peak","Δ / peak %","Source ID","Node"})
+            foreach(string header in new[]{"Case","Kind","Value","Unit","Last |Δ|","Fine peak","Δ / peak %","ID","Node","Prior |Δ|","Trend"})
                 table.Columns.Add("C"+table.Columns.Count,header);
             for(int i=4;i<=6;i++)
             {
@@ -67,9 +79,27 @@ namespace SmartMesher
                 table.Columns[i].DefaultCellStyle.Format=i==6?"0.##":"G6";
                 table.Columns[i].FillWeight=130;
             }
+            table.Columns[9].ValueType=typeof(double);
+            table.Columns[9].DefaultCellStyle.Format="G6";
+            table.Columns[9].FillWeight=130;
+            table.Columns[9].DisplayIndex=4;
+            table.Columns[10].DisplayIndex=6;
+            foreach(int k in new[]{0,3,7,8})table.Columns[k].FillWeight=68;
             Controls.Add(table);
-            var foot=new Label{Text="Each row shows the largest absolute difference and its location. Percentages use the peak absolute value in the fine group. Check samples.csv for signed values. Two meshes alone cannot establish convergence."};
+            var foot=new Label{Text="Maxima use adjacent runs and can move. ID and node refer to the last pair. Percentages use the last group peak. See study.md for all steps. Smaller differences alone do not prove convergence."};
             foot.SetBounds(18,594,920,57);foot.Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;Controls.Add(foot);
+            count.ValueChanged+=delegate{ResetResults();};
+            ResetResults();
+        }
+        void ResetResults()
+        {
+            int n=(int)count.Value;
+            for(int i=0;i<entries.Length;i++)entries[i].Visible=i<n;
+            run.Top=124+34*n;summary.Top=run.Top+5;
+            table.Top=run.Top+46;table.Height=ClientSize.Height-79-table.Top;
+            table.Rows.Clear();summary.Text="";
+            table.Columns[9].Visible=table.Columns[10].Visible=n>2;
+            run.Enabled=paths.Take(2*n).All(t=>t.Text.Trim().Length!=0);
         }
         void Browse(int i)
         {
@@ -83,18 +113,20 @@ namespace SmartMesher
         }
         internal int ShowExample()
         {
+            count.Value=3;
             foreach(var field in paths)field.Clear();
             using(var file=GetType().Assembly.GetManifestResourceStream("beams-summary.csv"))
             using(var reader=new StreamReader(file))
             {
-                int count=Fill(reader.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries));
-                summary.Text="Example   /   beams.lira.txt   /   0.60 and 0.40 m   /   744 paired values";
-                return count;
+                int rowCount=Fill(reader.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries));
+                summary.Text="Example   /   beams.lira.txt   /   0.60 → 0.40 → 0.25 m   /   744 values per mesh";
+                return rowCount;
             }
         }
         internal int LoadSummary(string dir)
         {
-            return Fill(File.ReadLines(Path.Combine(dir,"summary.csv")));
+            var trend=Path.Combine(dir,"trend.csv");
+            return Fill(File.ReadLines(File.Exists(trend)?trend:Path.Combine(dir,"summary.csv")));
         }
         int Fill(System.Collections.Generic.IEnumerable<string> lines)
         {
@@ -102,8 +134,17 @@ namespace SmartMesher
             foreach(var line in lines.Skip(1))
             {
                 var a=line.Split(',');
-                table.Rows.Add(a[0],a[1],a[2],a[3].Replace("tf_m","tf·m"),double.Parse(a[5],CultureInfo.InvariantCulture),
-                    double.Parse(a[6],CultureInfo.InvariantCulture),a[7]==""?null:(object)double.Parse(a[7],CultureInfo.InvariantCulture),a[8],a[9]);
+                bool multi=a.Length==17;
+                table.Columns[9].Visible=table.Columns[10].Visible=multi;
+                int row=table.Rows.Add(a[0],a[1],a[2],a[3].Replace("tf_m","tf·m"),double.Parse(a[5],CultureInfo.InvariantCulture),
+                    double.Parse(a[6],CultureInfo.InvariantCulture),a[7]==""?null:(object)double.Parse(a[7],CultureInfo.InvariantCulture),a[8],a[9],
+                    multi?(object)double.Parse(a[12],CultureInfo.InvariantCulture):null,multi?a[13]:"");
+                if(multi)
+                {
+                    var cell=table.Rows[row].Cells[10];
+                    cell.Style.ForeColor=a[13]=="larger"?Color.FromArgb(174,65,10):Output.Teal;
+                    cell.ToolTipText="Previous maximum at ID "+a[14]+", node "+a[15];
+                }
             }
             table.ClearSelection();
             return table.Rows.Count;
@@ -116,8 +157,8 @@ namespace SmartMesher
                 try
                 {
                     table.Rows.Clear();summary.Text="";UseWaitCursor=true;run.Enabled=false;
-                    var p=paths.Select(t=>t.Text.Trim().Trim('"')).ToArray();
-                    string message=Comparison.Run(p[0],p[1],p[2],p[3],save.FileName);
+                    var p=paths.Take(2*(int)count.Value).Select(t=>t.Text.Trim().Trim('"')).ToArray();
+                    string message=Study.Run(p,save.FileName);
                     LoadSummary(save.FileName);summary.Text=message+"   "+save.FileName;
                 }
                 catch(Exception ex){MessageBox.Show(this,ex.Message,"Comparison stopped",MessageBoxButtons.OK,MessageBoxIcon.Warning);}

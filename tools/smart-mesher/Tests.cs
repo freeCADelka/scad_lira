@@ -285,6 +285,27 @@ namespace SmartMesher
             Reject(()=>new Sample(1,"beam",27,4,2,1,"N","tf",double.NaN),"non-finite");
             Reject(()=>new Sample(1,"beam",27,4,2,1,"N","tf",1.3e-41),"subnormal");
             File.WriteAllLines(Path.Combine(root,"summary.csv"),rows);
+            var fine=new[]{new Sample(1,"beam",27,4,110,1,"N","tf",0),new Sample(1,"beam",27,5,120,2,"N","tf",15)};
+            var next=Comparison.Compare(right,fine,m,TextWriter.Null);
+            var trend=Study.Trend(rows,next);
+            Test(trend[1].EndsWith(",3,larger,27,4,yes") && trend[1].Contains(",27,5,10,15,"),"Increasing change with moving maximum");
+            Test(Study.Trend(next,rows)[1].EndsWith(",5,smaller,27,5,yes"),"Decreasing change uses absolute units");
+            Test(Study.Trend(rows,rows)[1].EndsWith(",3,equal,27,4,no"),"Equal change and same location");
+            var flat=Comparison.Compare(right,right,m,TextWriter.Null);
+            Test(Study.Trend(rows,flat)[1].EndsWith(",3,smaller,27,4,"),"Zero change cannot define movement");
+            Reject(()=>Study.Trend(rows,Comparison.Compare(zero,zero,m,TextWriter.Null)),"groups differ");
+            Reject(()=>Study.Run(new[]{"a","Run.txt","b","RUN.txt"},root),"separately named");
+            Reject(()=>Study.Run(new[]{"a","one","b","two","c"},root),"complete runs");
+            Reject(()=>Study.Run(new string[14],root),"complete runs");
+            Reject(()=>Study.Run(new[]{"a","one","b","two"},root),"new comparison folder");
+            var outputDir=Path.Combine(root,"long-study");
+            Directory.CreateDirectory(outputDir);
+            var sets=new System.Collections.Generic.List<string[]>{rows,next,rows,next,rows};
+            var steps=new System.Collections.Generic.List<string>{"1","0.9","0.7","0.45","0.3","0.2"};
+            Study.Report(outputDir,sets,steps);
+            Test(File.ReadAllLines(Path.Combine(outputDir,"history.csv")).Length==6,"All five intervals retained for six meshes");
+            Test(File.ReadAllLines(Path.Combine(outputDir,"trend.csv"))[1]==Study.Trend(next,rows)[1],"Last two intervals in grid");
+            Test(File.ReadLines(Path.Combine(outputDir,"study.md")).Count(l=>l.StartsWith("## "))==4,"Report all four three-mesh windows");
         }
 
         [STAThread]
@@ -356,7 +377,14 @@ namespace SmartMesher
                 using(var dialog=new CompareForm())
                 {
                     Test(dialog.LoadSummary(root)==1,"Comparison table render");
-                    Test(dialog.ShowExample()==36,"Built-in comparison from two solved models");
+                    var meshes=dialog.Controls.OfType<NumericUpDown>().Single();
+                    meshes.Value=2;
+                    Test(dialog.LoadSummary(root)==1 && !dialog.Controls.OfType<DataGridView>().Single().Columns[10].Visible,"Pair mode hides trends");
+                    meshes.Value=6;
+                    Test(dialog.LoadSummary(Path.Combine(root,"long-study"))==1,"Six-mesh table render");
+                    Test(dialog.ShowExample()==36 && meshes.Value==3,"Built-in comparison from three solved models");
+                    var grid=dialog.Controls.OfType<DataGridView>().Single();
+                    Test(grid.Rows.Cast<DataGridViewRow>().Count(r=>r.Cells[10].Value.ToString()=="larger")==18,"Solved example preserves growing changes");
                     string example=Environment.GetEnvironmentVariable("MESHER_COMPARISON");
                     if(!string.IsNullOrEmpty(example))
                     {

@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Smart Mesher")]
 [assembly: AssemblyProduct("SCAD LIRA Structural Engineering Toolbox")]
-[assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
 
 namespace SmartMesher
 {
@@ -125,12 +125,12 @@ namespace SmartMesher
         {
             AutoScaleMode=AutoScaleMode.None;
             Font=new Font("Segoe UI",10);ForeColor=Output.Ink;BackColor=Color.White;
-            Text="Smart Mesher 0.4.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
+            Text="Smart Mesher 0.5.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
             ClientSize=new Size(1140,710); MinimumSize=new Size(1070,665);
             var top=new Panel{Dock=DockStyle.Top,Height=66,BackColor=Output.Ink,ForeColor=Color.White};
             var brand=Caption(top,"Smart Mesher",20,0,254,64);
             brand.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
-            var tag=Caption(top,"SCAD LIRA    /    STRUCTURAL ENGINEERING TOOLBOX      •      PREVIEW  0.4",266,0,530,64);
+            var tag=Caption(top,"SCAD LIRA    /    STRUCTURAL ENGINEERING TOOLBOX      •      PREVIEW  0.5",266,0,530,64);
             tag.ForeColor=Color.FromArgb(175,213,233);
             top.Width=ClientSize.Width;
             var compare=new Button();

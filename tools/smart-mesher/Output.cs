@@ -209,8 +209,9 @@ namespace SmartMesher
             {
                 if(args.Length>0 && args[0]=="compare")
                 {
-                    Plan.Check(args.Length==6,"smart-mesher compare COARSE_DIR COARSE_SOLVER.txt FINE_DIR FINE_SOLVER.txt NEW_FOLDER");
-                    Console.WriteLine(Comparison.Run(args[1],args[2],args[3],args[4],args[5]));
+                    Plan.Check(args.Length>=6 && args.Length<=2*Study.Limit+2 && args.Length%2==0,
+                        "smart-mesher compare EXPORT1 SOLVER1.txt EXPORT2 SOLVER2.txt [EXPORT3 SOLVER3.txt ...] NEW_FOLDER (2 to 6 runs)");
+                    Console.WriteLine(Study.Run(args.Skip(1).Take(args.Length-2).ToArray(),args.Last()));
                     return 0;
                 }
                 Plan.Check(args.Length==4 || (args.Length==5 && (args[4]=="--refine" || args[4]=="--local")),"smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine|--local]");

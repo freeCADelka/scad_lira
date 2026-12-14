@@ -6,7 +6,7 @@ if not exist "%CSC%" exit /b 1
 if not defined SM_BIN set "SM_BIN=..\..\bin"
 if not exist "%SM_BIN%" mkdir "%SM_BIN%"
 set "BASE=..\..\src"
-set "FILES=%BASE%\Model.cs %BASE%\Reader.cs %BASE%\Writer.cs %BASE%\Audit.cs Plan.cs Grid.cs Local.cs Comparison.cs CompareForm.cs Envelope.cs Polygon.cs Structure.cs Output.cs AssemblyView.cs Desktop.cs"
+set "FILES=%BASE%\Model.cs %BASE%\Reader.cs %BASE%\Writer.cs %BASE%\Audit.cs Plan.cs Grid.cs Local.cs Comparison.cs Study.cs CompareForm.cs Envelope.cs Polygon.cs Structure.cs Output.cs AssemblyView.cs Desktop.cs"
 set "FLAGS=/nologo /codepage:65001 /warn:4 /warnaserror+ /optimize+ /platform:x64 /r:System.Core.dll /r:Microsoft.CSharp.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /resource:beams-summary.csv,beams-summary.csv /resource:local.mesh,local.mesh /resource:beams.lira.txt,beams.lira.txt"
 "%CSC%" %FLAGS% /target:exe /main:SmartMesher.Command /out:"%SM_BIN%\smart-mesher.exe" %FILES%
 if errorlevel 1 exit /b 1
