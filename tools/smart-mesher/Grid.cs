@@ -11,21 +11,42 @@ namespace SmartMesher
         public Box Shape;
         public bool Border, Support;
         public int Id;
-        public double Ratio
+        public double BL,BR,TR,TL,Area,Ratio,MinAngle,MaxAngle,Scaled;
+        public double Left {get{return TL-BL;}}
+        public double Right {get{return TR-BR;}}
+        public double Bottom {get{return Edge(BR-BL);}}
+        public double Top {get{return Edge(TR-TL);}}
+        double Edge(double rise)
         {
-            get
-            {
-                double u=Shape.R-Shape.L,v=Shape.T-Shape.B;
-                return Math.Max(u/v,v/u);
-            }
+            double width=Shape.R-Shape.L;
+            return Math.Sqrt(width*width+rise*rise);
+        }
+        public void Measure(Plan p)
+        {
+            double l=Shape.L,r=Shape.R;
+            BL=p.Map(l,Shape.B);BR=p.Map(r,Shape.B);
+            TL=p.Map(l,Shape.T);TR=p.Map(r,Shape.T);
+            Plan.Check(Left>0 && Right>0 && r>l,"Inverted or collapsed quadrilateral.");
+            Area=(Left+Right)*.5*(r-l);
+            var lengths=new[]{Bottom,Top,Left,Right};
+            Ratio=lengths.Max()/lengths.Min();
+            double slope=Math.Max(Math.Abs(TR-TL),Math.Abs(BR-BL))/(r-l);
+            double deviation=Math.Atan(slope)*180/Math.PI;
+            MinAngle=90-deviation;MaxAngle=90+deviation;Scaled=1/Math.Sqrt(1+slope*slope);
+        }
+        public bool Contains(double x,double y)
+        {
+            double t=(x-Shape.L)/(Shape.R-Shape.L);
+            return t>=0 && t<=1 && y>=BL+(BR-BL)*t && y<=TL+(TR-TL)*t;
         }
         public string Zone { get {return Border ? (Support?"rim+support":"rim") : (Support?"support":"span");} }
-        public bool Review { get {return Ratio > (Border||Support?1.6:2.0)+1e-8;} }
+        public bool Review { get {return Ratio > (Border||Support?1.6:2.0)+1e-8 || MinAngle<75-1e-7;} }
     }
 
     internal sealed class Grid
     {
         public readonly Plan Input;
+        public readonly Structure Members=new Structure();
         public readonly Model Result=new Model();
         public readonly List<Cell> Cells=new List<Cell>();
         public double Area, Rim, Step;
@@ -40,7 +61,11 @@ namespace SmartMesher
         int[] nx,ny;
         Dictionary<double,int> ix,iy;
 
-        Grid(Plan p,double h) {Input=p;Step=h;}
+        Grid(Plan p,double h)
+        {
+            Input=p;Step=h;
+            Members.Contacts.AddRange(p.Members.Contacts.Select(c=>c.Copy()));
+        }
         public static Grid Build(Plan p,double h)
         {
             Plan.Check(h>=.005 && h<=100,"Maximum step must be between 0.005 and 100 m.");
@@ -207,7 +232,16 @@ namespace SmartMesher
                     {
                         if(domain[i,j]==0) continue;
                         double cap=critical[i,j]?1.7:2.3;
-                        changed|=Tighten(x,i,nx,cap*Width(y,j,ny));
+                        double scale=1,stretch=1;
+                        var env=Input.Outline;
+                        if(env!=null)
+                        {
+                            double ym=(y[j]+y[j+1])*.5;
+                            scale=Math.Min(env.Compression(x[i],ym),env.Compression(x[i+1],ym));
+                            if(ym<env.A || ym>env.B)stretch=Math.Sqrt(1+env.MaxSlope*env.MaxSlope);
+                            changed|=Tighten(x,i,nx,Step/stretch);
+                        }
+                        changed|=Tighten(x,i,nx,cap*Width(y,j,ny)*scale/stretch);
                         changed|=Tighten(y,j,ny,cap*Width(x,i,nx));
                     }
                 Budget(nx.Sum(v=>(long)v),ny.Sum(v=>(long)v));
@@ -238,7 +272,7 @@ namespace SmartMesher
         {
             if(ids[i,j]==0)
             {
-                Result.Nodes.Add(Input.World(Us[i],Vs[j]));
+                Result.Nodes.Add(Input.World(Us[i],Input.Map(Us[i],Vs[j])));
                 ids[i,j]=Result.Nodes.Count;
             }
             return ids[i,j];
@@ -257,6 +291,7 @@ namespace SmartMesher
             // Retain original nodal IDs including every point restraint and force target.
             foreach(var n in m.Nodes)
             {
+                if(n[2]!=Input.Z){Result.Nodes.Add(n);continue;}
                 int i=Array.BinarySearch(Us,Plan.Key(n[0])), j=Array.BinarySearch(Vs,Plan.Key(n[1]));
                 Plan.Check(i>=0 && j>=0 && ids[i,j]==0,"Coincident or unaligned source nodes. Resolve joints explicitly.");
                 Result.Nodes.Add(n);ids[i,j]=Result.Nodes.Count;
@@ -270,23 +305,31 @@ namespace SmartMesher
                     var b=new Box(Us[i],Vs[j],Us[i+1],Vs[j+1],t.Parent);
                     Plan.Check(b.Area>0 && b.R>b.L && b.T>b.B,"Grid precision collapse.");
                     var cell=new Cell{Shape=b,Id=Cells.Count+1};
+                    cell.Measure(Input);
                     if(near[u,v]) cell.Support=Input.Guides.Any(g=>g.Intersects(b));
                     int prop=t.Parent==0?1:m.Elements[t.Parent-1].Property;
                     int[] nodes={Node(i,j),Node(i+1,j),Node(i,j+1),Node(i+1,j+1)};
                     Result.Elements.Add(new Element{Type=44,Property=prop,Nodes=nodes});
-                    Area+=b.Area;Map[i,j]=cell;Cells.Add(cell);
+                    Area+=cell.Area;Map[i,j]=cell;Cells.Add(cell);
                 }
             for(int j=0;j<Ny;j++)
                 for(int i=0;i<Nx;i++)
                 {
                     var c=Map[i,j];
                     if(c==null) continue;
-                    int u=(i==0 || Map[i-1,j]==null?1:0)+(i==Nx-1 || Map[i+1,j]==null?1:0);
-                    int v=(j==0 || Map[i,j-1]==null?1:0)+(j==Ny-1 || Map[i,j+1]==null?1:0);
-                    c.Border=u+v>0;
-                    Rim+=u*(Vs[j+1]-Vs[j])+v*(Us[i+1]-Us[i]);
+                    double exposed=0;
+                    if(i==0 || Map[i-1,j]==null)exposed+=c.Left;
+                    if(i==Nx-1 || Map[i+1,j]==null)exposed+=c.Right;
+                    if(j==0 || Map[i,j-1]==null)exposed+=c.Bottom;
+                    if(j==Ny-1 || Map[i,j+1]==null)exposed+=c.Top;
+                    c.Border=exposed>0;
+                    Rim+=exposed;
                 }
-            Plan.Check(Numbers.Near(Area,Input.Tiles.Sum(b=>b.Area)-Input.Openings.Sum(b=>b.Area)),"Area conservation failed.");
+            double gross=Input.Outline==null?Input.Tiles.Sum(b=>b.Area):Input.Outline.Area;
+            Plan.Check(Numbers.Near(Area,gross-Input.Openings.Sum(b=>b.Area)),"Area conservation failed.");
+            if(Input.Outline!=null)
+                Plan.Check(Numbers.Near(Rim,Input.Outline.Length+Input.Openings.Sum(o=>2*((o.R-o.L)+(o.T-o.B)))),"Perimeter conservation failed.");
+            Plan.Check(Cells.All(c=>c.MinAngle>=60-1e-7 && c.Ratio<=2.5+1e-8),"Angle or edge ratio outside mesh limits.");
             Plan.Check(!Cells.Any(c=>c.Ratio>1.8+1e-8 && (c.Support||c.Border)),"Critical aspect limit exceeded.");
         }
 
@@ -314,16 +357,25 @@ namespace SmartMesher
         void Transfer()
         {
             var m=Input.Original;
+            Members.Append(this);
             foreach(var s in m.Supports) Result.Supports.Add(s.Key,s.Value);
             Result.Elements.AddRange(m.Elements.Where(e=>e.Type==51));
             var children=Cells.ToLookup(c=>c.Shape.Parent);
             foreach(var l in m.Loads)
             {
                 if(l.Kind==0) Result.Loads.Add(l);
-                else foreach(var c in children[l.Target])
+                else
                 {
-                    Result.Loads.Add(new Load{Case=l.Case,Kind=16,Dir=l.Dir,Target=c.Id,Value=l.Value});
-                    Plan.Check(Result.Loads.Count<=500000,"Too many refined loads.");
+                    List<int> attached;
+                    IEnumerable<int> targets=Members.Children.TryGetValue(l.Target,out attached)
+                        ?(IEnumerable<int>)attached:children[l.Target].Select(c=>c.Id);
+                    int beforeCount=Result.Loads.Count;
+                    foreach(var id in targets)
+                    {
+                        Result.Loads.Add(new Load{Case=l.Case,Kind=16,Dir=l.Dir,Target=id,Value=l.Value});
+                        Plan.Check(Result.Loads.Count<=500000,"Too many refined loads.");
+                    }
+                    Plan.Check(Result.Loads.Count>beforeCount,"Missing child for load target "+l.Target);
                 }
             }
             Result.Validate();
@@ -340,7 +392,7 @@ namespace SmartMesher
         public string Summary()
         {
             return string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "{0} quads   |   {1} nodes   |   {2:0.###} m²   |   max ratio {3:0.00}",Cells.Count,Result.Nodes.Count,Area,Cells.Max(c=>c.Ratio));
+                "{0} slab quads   |   {1} nodes   |   {2:0.###} m²   |   max ratio {3:0.00}",Cells.Count,Result.Nodes.Count,Area,Cells.Max(c=>c.Ratio));
         }
     }
 }

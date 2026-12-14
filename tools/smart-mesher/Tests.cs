@@ -47,6 +47,64 @@ namespace SmartMesher
             }
             return edges.Values.All(v=>v==1 || v==2) && g.Result.Nodes.Count-edges.Count+g.Cells.Count==0;
         }
+        static Model Junction() {return Reader.Read("junction.lira.txt",Dialect.Lira);}
+        static bool Touches(Model model,Element e,int n)
+        {
+            return e.Nodes.Count(id=>model.Nodes[id-1][2]==0)==n;
+        }
+        static Grid PreviewChecks(string root)
+        {
+            var g=Grid.Build(Plan.Load("faceted.mesh","plan"),.6);
+            Test(Near(g.Area,210.6) && Near(g.Rim,72.29749758),"Faceted polygon area and boundary including cutout");
+            Test(g.Cells.Count==1416 && Incidence(g),"Conforming non-rectangular grid");
+            Test(g.Cells.Where(c=>c.Support).All(c=>Near(c.MinAngle,90)),"Straight rows on support guides");
+            Test(g.Cells.Any(c=>c.MinAngle<80) && g.Cells.All(c=>c.Scaled>.98),"Oblique lip and positive normalized corner determinants");
+            Test(g.Cells.All(c=>c.Contains((c.Shape.L+c.Shape.R)/2,(c.BL+c.BR+c.TR+c.TL)/4)),"Mapped cell hit test");
+            Test(g.Result.Nodes.Any(n=>Near(n[0],12)&&Near(n[1],13.2)),"Locked boundary vertex");
+            Test(g.Cells.All(c=>Near(c.Area,Geometry.Measure(g.Result,g.Result.Elements[c.Id-1])[0])),"Per-cell area from exported corners");
+            var fine=Grid.Build(g.Input,.35);
+            Test(fine.Cells.Count>g.Cells.Count && Near(fine.Area,g.Area) && Near(fine.Rim,g.Rim),"Boundary preserved across refinement");
+            var asymmetric=Grid.Build(Plan.Parse("plate 3000000 .2 .3\nframe 0 0 2 17\noutline 0 0 8 0 8 5 5 5.4 0 5"),.5);
+            Test(Near(asymmetric.Area,41.6),"Different upper and lower chain lengths");
+            const string prop="plate 3000000 .2 .3\n";
+            Reject(()=>Plan.Parse(prop+"outline 0 0 4 0 5 3 0 3"),"vertical end");
+            Reject(()=>Plan.Parse(prop+"outline 0 0 4 0 4 2 0 6"),"slope exceeds");
+            Reject(()=>Plan.Parse(prop+"outline 0 0 4 0 4 4 0 3\ncolumn 2 3 .6 .6"),"interior band");
+            Reject(()=>Plan.Parse(Base+"outline 0 0 4 0 4 3 0 3"),"either outline");
+            var s=Grid.Build(Plan.Import(Junction()),.5);
+            var structure=s.Input.Members;
+            Test(structure.Columns==3 && structure.Walls==2,"Automatic column and wall contacts");
+            Test(s.Cells.Count==216 && s.Result.Elements.Count==303 && s.Result.Nodes.Count==341,"Junction mesh dimensions");
+            var walls=s.Result.Elements.Where(e=>e.Property==2).ToArray();
+            Test(walls.Length==84 && Near(walls.Sum(e=>Geometry.Measure(s.Result,e)[0]),12),"Wall panel area");
+            var interfacePanels=walls.Where(e=>Touches(s.Result,e,2)).ToArray();
+            Test(interfacePanels.Length==12 && interfacePanels.All(e=>s.Result.Elements.Any(q=>q.Property==1 && q.Nodes.Intersect(e.Nodes).Count()==2)),"Wall and slab share edge IDs");
+            Test(s.Result.Elements.Where(e=>e.Type==10).All(e=>s.Cells.Any(c=>s.Result.Elements[c.Id-1].Nodes.Intersect(e.Nodes).Any())),"Bar to slab shared IDs");
+            Test(s.Result.Supports.Count==6 && s.Result.Loads.Count==303 && s.Balance.Count==6,"Original restraints and balanced case totals");
+            Test(s.Result.Loads.Count(l=>l.Case==2 && s.Result.Elements[l.Target-1].Type==10)==1,"Column load applied once");
+            var folder=Path.Combine(root,"junction");
+            var other=Grid.Build(s.Input,.6);
+            Test(other.Members.Contacts[0].First!=s.Members.Contacts[0].First && s.Members.Contacts[0].First==220,"Refinements retain independent contact numbering");
+            Output.Export(s,folder);
+            Test(new FileInfo(Path.Combine(folder,"assembly.png")).Length>5000,"Projected view of real members");
+            Test(File.ReadAllLines(Path.Combine(folder,"contacts.csv")).Length==6,"One audit row per real contact");
+            Test(Audit.Compare(Reader.Read(Path.Combine(folder,"mesh.scad.txt"),Dialect.Scad),Reader.Read(Path.Combine(folder,"mesh.lira.txt"),Dialect.Lira)).State=="MATCH","Mixed scheme readback");
+            var upper=Junction();
+            foreach(var n in upper.Nodes)n[2]=-n[2];
+            upper.Elements[4].Nodes=new[]{4,11,1,10};
+            Test(Grid.Build(Plan.Import(upper),.5).Result.Elements.Count==303,"Walls above slab with reversed local axes");
+            var broken=Junction();broken.Nodes[12][0]+=.01;
+            Reject(()=>Plan.Import(broken),"inclined");
+            broken=Junction();broken.Elements.Add(broken.Elements[4]);
+            Reject(()=>Plan.Import(broken),"Duplicate wall");
+            broken=Junction();broken.Elements.Add(broken.Elements[6]);
+            Reject(()=>Plan.Import(broken),"Duplicate vertical bar");
+            broken=Junction();broken.Elements.Add(new Element{Type=10,Property=3,Nodes=new[]{10,1}});
+            Reject(()=>Plan.Import(broken),"coincides with a wall");
+            broken=Junction();broken.Nodes.Add(new[]{0.0,0.0,0.0});
+            Reject(()=>Plan.Import(broken),"Coincident source");
+            return g;
+        }
         [STAThread]
         public static int Main()
         {
@@ -106,10 +164,11 @@ namespace SmartMesher
                 torn.Nodes.Add(new[]{4.0,1.0,0});torn.Nodes.Add(new[]{5.0,0.0,0});torn.Nodes.Add(new[]{5.0,1.0,0});
                 torn.Elements.Add(new Element{Type=44,Property=1,Nodes=new[]{2,6,5,7}});
                 Reject(()=>Plan.Import(torn),"Hanging node");
+                var sample=PreviewChecks(root);
                 Application.EnableVisualStyles();
                 using(var form=new Desk())
                 {
-                    Test(form.Current!=null && form.Current.Cells.Count==g.Cells.Count,"Windows form and embedded example");
+                    Test(form.Current!=null && form.Current.Cells.Count==sample.Cells.Count,"Windows form and embedded example");
                     form.ShowInTaskbar=false;
                     form.StartPosition=FormStartPosition.Manual;
                     form.Location=new Point(-16000,-16000);

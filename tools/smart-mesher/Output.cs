@@ -37,10 +37,20 @@ namespace SmartMesher
                 foreach(var c in g.Cells)
                 {
                     var r=rect(c.Shape);
-                    if(!ctx.VisibleClipBounds.IntersectsWith(r))continue;
+                    if(g.Input.Outline==null && !ctx.VisibleClipBounds.IntersectsWith(r))continue;
                     brush.Color=c==selected?Color.Gold:c.Review?Alert:c.Support?Supported:c.Border?Edge:Interior;
-                    ctx.FillRectangle(brush,r);
-                    if(r.Width>2 && r.Height>2)ctx.DrawRectangle(line,r.Left,r.Top,r.Width,r.Height);
+                    if(g.Input.Outline!=null)
+                    {
+                        var corners=new[]{new PointF(r.Left,y(c.BL)),new PointF(r.Right,y(c.BR)),
+                            new PointF(r.Right,y(c.TR)),new PointF(r.Left,y(c.TL))};
+                        ctx.FillPolygon(brush,corners);
+                        if(r.Width>2 && r.Height>2)ctx.DrawPolygon(line,corners);
+                    }
+                    else
+                    {
+                        ctx.FillRectangle(brush,r);
+                        if(r.Width>2 && r.Height>2)ctx.DrawRectangle(line,r.Left,r.Top,r.Width,r.Height);
+                    }
                 }
                 brush.Color=Ink;
                 foreach(var guide in g.Input.Guides)
@@ -49,6 +59,12 @@ namespace SmartMesher
                     if(b.Height==0 && b.Width==0)ctx.FillEllipse(brush,b.Left-4,b.Top-4,8,8);
                     else if(guide.Area==0)ctx.DrawLine(wall,b.Left,b.Bottom,b.Right,b.Top);
                     else ctx.DrawRectangle(wall,b.X,b.Y,b.Width,b.Height);
+                }
+                foreach(var c in g.Input.Members.Contacts.Where(t=>!t.IsWall))
+                {
+                    var b=rect(c.Trace);
+                    ctx.FillRectangle(brush,b.Left-6,b.Top-6,12,12);
+                    ctx.DrawRectangle(Pens.White,b.Left-4,b.Top-4,8,8);
                 }
             }
         }
@@ -101,21 +117,33 @@ namespace SmartMesher
                 Archive(g,tmp,Dialect.Scad);
                 if(g.Input.Recipe!=null) File.WriteAllText(Path.Combine(tmp,"source.mesh"),g.Input.Recipe);
                 Image(g,Path.Combine(tmp,"preview.png"));
+                if(g.Input.Members.Contacts.Count>0)AssemblyView.Save(g,Path.Combine(tmp,"assembly.png"));
                 using(var w=new StreamWriter(Path.Combine(tmp,"quality.csv"),false,new UTF8Encoding(true)))
                 {
-                    w.WriteLine("element,parent,zone,u_min_m,v_min_m,u_max_m,v_max_m,area_m2,aspect,review");
+                    w.WriteLine("element,parent,zone,u_min_m,v_min_m,u_max_m,v_max_m,area_m2,aspect,review,min_angle_deg,max_angle_deg,min_scaled_jacobian,v_bl,v_br,v_tr,v_tl");
                     foreach(var c in g.Cells)
                     {
                         var b=c.Shape;
-                        w.WriteLine(c.Id+","+b.Parent+","+c.Zone+","+string.Join(",",new[]{b.L,b.B,b.R,b.T,b.Area,c.Ratio}.Select(Numbers.F))+","+c.Review);
+                        w.WriteLine(c.Id+","+b.Parent+","+c.Zone+","+string.Join(",",new[]{b.L,Math.Min(c.BL,c.BR),b.R,Math.Max(c.TR,c.TL),c.Area,c.Ratio}.Select(Numbers.F))+","+c.Review+","+
+                            string.Join(",",new[]{c.MinAngle,c.MaxAngle,c.Scaled,c.BL,c.BR,c.TR,c.TL}.Select(Numbers.F)));
                     }
+                }
+                using(var w=new StreamWriter(Path.Combine(tmp,"contacts.csv"),false,new UTF8Encoding(true)))
+                {
+                    w.WriteLine("kind,source_element,slab_node_a,slab_node_b,far_z_m,first_element,last_element,contact_segments,vertical_rows");
+                    foreach(var c in g.Members.Contacts)
+                        w.WriteLine((c.IsWall?"wall":"column")+","+c.Parent+","+c.Start+","+c.End+","+Numbers.F(c.Z)+","+c.First+","+c.Last+","+(c.IsWall?c.Along:0)+","+c.Height);
                 }
                 File.WriteAllLines(Path.Combine(tmp,"balance.csv"),new[]{"case,side,applications,Fx_tf,Fy_tf,Fz_tf,Mx_tf_m,My_tf_m,Mz_tf_m"}.Concat(g.Balance));
                 var notes=new StringBuilder();
                 notes.AppendLine("# Smart Mesher / geometric checks").AppendLine().AppendLine(g.Summary()).AppendLine();
                 notes.AppendLine("Total boundary length including cutouts in metres = "+g.Rim.ToString("0.########",CultureInfo.InvariantCulture));
                 notes.AppendLine("Rotation in degrees = "+Numbers.F(g.Input.Angle));
-                notes.AppendLine("Maximum requested spacing in metres = "+Numbers.F(g.Step));
+                notes.AppendLine("Target spacing in metres = "+Numbers.F(g.Step));
+                notes.AppendLine("Slab minimum angle in degrees = "+g.Cells.Min(c=>c.MinAngle).ToString("0.00",CultureInfo.InvariantCulture));
+                notes.AppendLine("Slab minimum scaled Jacobian = "+g.Cells.Min(c=>c.Scaled).ToString("0.000",CultureInfo.InvariantCulture));
+                notes.AppendLine("Detected vertical bars = "+g.Input.Members.Columns+". Wall panels = "+g.Input.Members.Walls+". See contacts.csv.");
+                notes.AppendLine("The region counts below cover the slab only. Total exported elements = "+g.Result.Elements.Count+".");
                 notes.AppendLine("Triangles = 0. Review flags = "+g.Cells.Count(c=>c.Review)+".");
                 notes.AppendLine().AppendLine("| Region | Cells | Maximum edge ratio |").AppendLine("| --- | ---: | ---: |");
                 foreach(var set in g.Cells.GroupBy(c=>c.Zone))

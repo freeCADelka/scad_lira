@@ -29,6 +29,9 @@ namespace SmartMesher
         public Model Original;
         public double X,Y,Z,Angle;
         public string Recipe;
+        public Envelope Outline;
+        public readonly Structure Members=new Structure();
+        public double Map(double u,double v){return Outline==null?v:Outline.Map(u,v);}
 
         public static void Check(bool ok,string message) { Numbers.Require(ok,message); }
 
@@ -65,6 +68,12 @@ namespace SmartMesher
                 {
                     string kind=row[0].ToLowerInvariant();
                     var a=row.Skip(1).Select(Numbers.D).ToArray();
+                    if(kind=="outline")
+                    {
+                        Check(p.Outline==null,"Specify only one outline.");
+                        p.Outline=new Envelope(a);
+                        continue;
+                    }
                     if(kind=="plate")
                     {
                         Check(a.Length==3 && p.Original.Properties.Count==0,"Specify plate E nu thickness once.");
@@ -94,43 +103,17 @@ namespace SmartMesher
                 }
                 catch(InvalidDataException ex){throw new InvalidDataException("Line "+line+" | "+ex.Message);}
             }
+            if(p.Outline!=null)p.Outline.Attach(p);
             Check(p.Tiles.Count>0 && p.Original.Properties.Count==1,"At least one slab and one plate property are required.");
             return p;
         }
 
         public static Plan Import(Model m)
         {
-            var p=new Plan{Original=m,Z=m.Nodes[0][2]};
+            var p=new Plan{Original=m};
             Check(m.Elements.Count<=10000 && m.Nodes.Count<=25000,"Source exceeds preview limits.");
-            var used=new HashSet<int>();
-            for(int i=0;i<m.Elements.Count;i++)
-            {
-                var e=m.Elements[i];
-                if(e.Type==51) continue;
-                Check(e.Type==44,"TXT refinement requires rectangular 44 plates with optional nodal springs.");
-                var a=e.Nodes.Select(k=>m.Nodes[k-1]).ToArray();
-                Check(a.All(n=>n[2]==p.Z) && a[0][0]<a[1][0] && a[0][1]<a[2][1] &&
-                    a[0][1]==a[1][1] && a[0][0]==a[2][0] && a[1][0]==a[3][0] && a[2][1]==a[3][1],
-                    "Plate "+(i+1)+" must lie in one XY plane with local axes +X, +Y. No projection was applied.");
-                p.Add(new Box(a[0][0],a[0][1],a[3][0],a[3][1],i+1),p.Tiles);
-                used.UnionWith(e.Nodes);
-            }
-            Check(p.Tiles.Count>0 && used.Count==m.Nodes.Count,"Orphan nodes or missing plates. No implicit connections are allowed.");
-            // A hanging source node may represent a deliberate release. Never weld it silently.
-            var horizontal=m.Nodes.GroupBy(n=>n[1]).ToDictionary(g=>g.Key,g=>new SortedSet<double>(g.Select(n=>n[0])));
-            var vertical=m.Nodes.GroupBy(n=>n[0]).ToDictionary(g=>g.Key,g=>new SortedSet<double>(g.Select(n=>n[1])));
-            foreach(var t in p.Tiles)
-                Check(horizontal[t.B].GetViewBetween(t.L,t.R).Count==2 && horizontal[t.T].GetViewBetween(t.L,t.R).Count==2 &&
-                    vertical[t.L].GetViewBetween(t.B,t.T).Count==2 && vertical[t.R].GetViewBetween(t.B,t.T).Count==2,
-                    "Hanging node along a source plate edge. Check connectivity before refinement.");
             Check(m.Loads.All(l=>l.Kind==0 || l.Kind==16),"Local loads cannot be independently balanced in this preview.");
-            var ids=new HashSet<int>(m.Supports.Keys);
-            ids.UnionWith(m.Elements.Where(e=>e.Type==51).Select(e=>e.Nodes[0]));
-            foreach(int id in ids)
-            {
-                var n=m.Nodes[id-1];
-                p.Add(new Box(n[0],n[1],n[0],n[1]),p.Guides);
-            }
+            p.Members.Read(p,m);
             return p;
         }
 
