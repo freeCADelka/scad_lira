@@ -9,6 +9,11 @@ namespace SmartMesher
     internal sealed class Cell
     {
         public Box Shape;
+        public double[][] Corners;
+        public double[][] Points()
+        {
+            return Corners??new[]{new[]{Shape.L,BL},new[]{Shape.R,BR},new[]{Shape.R,TR},new[]{Shape.L,TL}};
+        }
         public bool Border, Support;
         public int Id;
         public double BL,BR,TR,TL,Area,Ratio,MinAngle,MaxAngle,Scaled;
@@ -36,6 +41,15 @@ namespace SmartMesher
         }
         public bool Contains(double x,double y)
         {
+            if(Corners!=null)
+            {
+                for(int i=0;i<4;i++)
+                {
+                    var a=Corners[i];var b=Corners[(i+1)%4];
+                    if((b[0]-a[0])*(y-a[1])<(b[1]-a[1])*(x-a[0]))return false;
+                }
+                return true;
+            }
             double t=(x-Shape.L)/(Shape.R-Shape.L);
             return t>=0 && t<=1 && y>=BL+(BR-BL)*t && y<=TL+(TR-TL)*t;
         }
@@ -51,6 +65,10 @@ namespace SmartMesher
         public readonly List<Grid> Floors=new List<Grid>();
         public IEnumerable<Cell> AllCells {get{return Floors.SelectMany(f=>f.Cells);}}
         public readonly bool Refine;
+        public int Split,Applied;
+        public bool LocalMode;
+        public readonly List<string> Patches=new List<string>();
+        public readonly List<Structure.Contact> BeamsAtLevel=new List<Structure.Contact>();
         public readonly List<Structure.Contact> ColumnsAtLevel=new List<Structure.Contact>();
         public readonly List<Cell> Cells=new List<Cell>();
         public double Area, Rim, Step;
@@ -74,31 +92,45 @@ namespace SmartMesher
             Floors.Add(this);
             Members.Contacts.AddRange(p.Members.Contacts.Select(c=>c.Copy()));
         }
-        public static Grid Build(Plan p,double h,bool refine=false)
+        public static Grid Build(Plan p,double h,bool refine=false,bool local=false)
         {
             Plan.Check(h>=.005 && h<=100,"Maximum step must be between 0.005 and 100 m.");
-            var g=new Grid(p,h,refine || p.Floors.Count>1,new Model());
+            Plan.Check(!local || !p.Members.Stacked,"Use uniform nested subdivision for existing wall rows.");
+            var g=new Grid(p,h,refine || local || p.Floors.Count>1,new Model());
             foreach(var f in p.Floors.Skip(1)) g.Floors.Add(new Grid(f,h,g.Refine,g.Result));
 
             // All levels contribute constraints before any new node is numbered.
-            var guides=p.Floors.SelectMany(f=>f.Guides).ToArray();
+            bool nested=p.Members.Stacked;
+            var guides=p.Floors.SelectMany(f=>f.Guides).Where(b=>!nested && (!local || !Local.Candidate(b))).ToArray();
             var u=new SortedSet<double>(p.Floors.SelectMany(f=>f.U));
             var v=new SortedSet<double>(p.Floors.SelectMany(f=>f.V));
             g.x=g.Bands(u,guides.SelectMany(b=>new[]{b.L,b.R}));
             g.y=g.Bands(v,guides.SelectMany(b=>new[]{b.B,b.T}));
             Budget((long)(g.x.Length-1)*g.Floors.Count,g.y.Length-1);
-            g.nx=Counts(g.x,h);g.ny=Counts(g.y,h);
+            if(nested)
+            {
+                double longest=Math.Max(p.Floors.SelectMany(f=>f.Tiles).Max(t=>Math.Max(t.R-t.L,t.T-t.B)),
+                    p.Members.Contacts.Where(c=>c.IsWall).Max(c=>Math.Abs(c.BaseZ-c.Z)));
+                double splits=Math.Max(1,Math.Ceiling(longest/h-1e-8));
+                Plan.Check(splits<=Limit,"Grid exceeds 120,000 candidate cells.");
+                g.Split=(int)splits;
+                g.nx=Enumerable.Repeat(g.Split,g.x.Length-1).ToArray();
+                g.ny=Enumerable.Repeat(g.Split,g.y.Length-1).ToArray();
+            }
+            else {g.nx=Counts(g.x,h);g.ny=Counts(g.y,h);}
             g.CheckBudget();
             foreach(var f in g.Floors)
             {
-                f.ColumnsAtLevel.AddRange(g.Members.Contacts.Where(c=>!c.IsWall &&
+                f.Split=g.Split;f.LocalMode=local;
+                f.BeamsAtLevel.AddRange(g.Members.Contacts.Where(c=>c.Beam && c.BaseZ==f.Input.Z));
+                f.ColumnsAtLevel.AddRange(g.Members.Contacts.Where(c=>c.Column &&
                     (c.BaseZ==f.Input.Z || (c.Both && c.Z==f.Input.Z))).GroupBy(c=>c.Start).Select(group=>group.First()));
                 f.x=g.x;f.y=g.y;f.nx=g.nx;f.ny=g.ny;
                 f.Domain();
                 f.MarkStrips();
             }
             // One fixed point for all floors avoids hanging nodes at wall heads.
-            for(int pass=0;;pass++)
+            for(int pass=0;!nested;pass++)
             {
                 bool changed=Smooth(g.x,g.nx)|Smooth(g.y,g.ny);
                 foreach(var f in g.Floors)changed|=f.Size();
@@ -269,16 +301,17 @@ namespace SmartMesher
                     for(int j=Math.Max(0,iy[b.B]-1);j<=Math.Min(ny.Length-1,iy[b.T]);j++)
                     {
                         near[i,j]=true;
-                        if(Refine || (i>=ix[b.L] && i<ix[b.R] && j>=iy[b.B] && j<iy[b.T]))
+                        if(Split==0 && (Refine || (i>=ix[b.L] && i<ix[b.R] && j>=iy[b.B] && j<iy[b.T])))
                         {
-                            Tighten(x,i,nx,(Refine?.50:.55)*Step);
-                            Tighten(y,j,ny,(Refine?.50:.55)*Step);
+                            double fraction=LocalMode && Local.Candidate(b)?.8:Refine?.50:.55;
+                            Tighten(x,i,nx,fraction*Step);
+                            Tighten(y,j,ny,fraction*Step);
                         }
                     }
             for(int i=0;i<nx.Length;i++)
                 for(int j=0;j<ny.Length;j++)
                 {
-                    if(domain[i,j]==0) continue;
+                    if(Split>0 || domain[i,j]==0) continue;
                     bool u=At(i-1,j)==0 || At(i+1,j)==0, v=At(i,j-1)==0 || At(i,j+1)==0;
                     critical[i,j]=near[i,j]||u||v;
                     if(u)Tighten(y,j,ny,.8*Step);
@@ -293,6 +326,8 @@ namespace SmartMesher
                 {
                     if(domain[i,j]==0) continue;
                     double cap=critical[i,j]?(Refine?1.55:1.7):(Refine?2.0:2.3);
+                    // Leave room for transition cells to grow when nearby nodes move.
+                    if(LocalMode && !critical[i,j])cap=1.65;
                     double scale=1,max=1,stretch=1;
                     var env=Input.Outline;
                     if(env!=null)
@@ -378,6 +413,7 @@ namespace SmartMesher
                     c.Border=exposed>0;
                     Rim+=exposed;
                 }
+            if(LocalMode)Local.Apply(this,ids);
             double gross=Input.Outline==null?Input.Tiles.Sum(b=>b.Area):Input.Outline.Area;
             Plan.Check(Numbers.Near(Area,gross-Input.Openings.Sum(b=>b.Area)),"Area conservation failed.");
             if(Input.Outline!=null)
@@ -436,6 +472,7 @@ namespace SmartMesher
                     Plan.Check(Result.Loads.Count>beforeCount,"Missing child for load target "+l.Target);
                 }
             }
+            Plan.Check(Result.Elements.Count<=220000,"More than 220,000 output elements.");
             Result.Validate();
             VerifyLevelLoads();
             var before=m.Loads.ToLookup(l=>l.Case);

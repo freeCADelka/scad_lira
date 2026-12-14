@@ -200,6 +200,93 @@ namespace SmartMesher
             Reject(()=>Plan.Parse(Base+"polygon 0 0 5 0 5 5 0 5"),"polygon alone");
         }
 
+        static Model Beams(){return Reader.Read("beams.lira.txt",Dialect.Lira);}
+        static void BeamChecks(string root)
+        {
+            var m=Beams();
+            var g=Grid.Build(Plan.Import(m),.6);
+            var fine=Grid.Build(g.Input,.4);
+            var result=g.Result;
+            var bars=g.Members.Contacts.Where(c=>c.Beam).ToArray();
+            Test(g.Members.Beams==6 && g.Members.Columns==9 && g.Members.Walls==6,"Separate beams, vertical members and walls");
+            Test(g.AllCells.Count()==1287 && result.Nodes.Count==2223 && result.Elements.Count==2166,"Three levels and six beams at 0.60 m");
+            Test(fine.AllCells.Count()==2574 && fine.Result.Nodes.Count==4440 && fine.Result.Elements.Count==4355,"Finer mesh at 0.40 m");
+            Test(result.Loads.Count==2164 && fine.Result.Loads.Count==4353,"All four refined load cases");
+            var segments=result.Elements.Where(e=>e.Property==4).ToArray();
+            Test(segments.Length==78 && Near(segments.Sum(e=>Geometry.Measure(result,e)[0]),18),"Preserved beam lengths");
+            Test(segments.All(e=>g.AllCells.Any(c=>result.Elements[c.Id-1].Nodes.Intersect(e.Nodes).Count()==2)),"Beam segments share slab node IDs");
+            Test(bars.All(c=>result.Elements[c.First-1].Nodes[0]==c.Start && result.Elements[c.Last-1].Nodes[1]==c.End),"Retain original beam directions");
+            Test(bars.All(c=>g.Members.Children[c.Parent].All(id=>result.Loads.Count(l=>l.Kind==16 && l.Target==id && Near(l.Value,.12))==1)),"Uniform beam actions applied once");
+            Test(g.AllCells.All(c=>!c.Review && Near(c.MinAngle,90)),"Beam model support and perimeter angles");
+            var coarseDir=Path.Combine(root,"beam-source");
+            Output.Export(g,coarseDir);
+            Test(File.Exists(Path.Combine(coarseDir,"refinement.txt")) && SolvedMesh.Rebuild(coarseDir).Result.Nodes.Count==2223,"Validate comparison input and regenerate mesh");
+            SolvedMesh.Pair(g,fine);
+            Reject(()=>SolvedMesh.Pair(fine,g),"coarse result first");
+            Reject(()=>SolvedMesh.Pair(g,Grid.Build(Plan.Import(Levels()),.4)),"Original models");
+            File.AppendAllText(Path.Combine(coarseDir,"mesh.lira.txt")," ");
+            Reject(()=>SolvedMesh.Rebuild(coarseDir),"hash changed");
+            var stack=Plan.Import(result);
+            Test(stack.Members.Stacked,"Detect multiple wall rows");
+            var same=Grid.Build(stack,.6);
+            Test(same.Split==1 && same.Result.Nodes.Count==result.Nodes.Count && same.Result.Elements.Count==result.Elements.Count,"Identity subdivision of a refined stack");
+            var nested=Grid.Build(Plan.Load(Path.Combine(coarseDir,"mesh.scad.txt"),"scad"),.20);
+            Test(nested.Split==2 && nested.AllCells.Count()==5148 && nested.Result.Nodes.Count==8600,"Nested re-refinement from SCAD");
+            Test(nested.Result.Nodes.Take(result.Nodes.Count).Zip(result.Nodes,(a,b)=>a.SequenceEqual(b)).All(t=>t),"Nested refinement retains all source nodes");
+            Test(nested.Result.Nodes.Select(n=>Tuple.Create(n[0],n[1],n[2])).Distinct().Count()==nested.Result.Nodes.Count,"No duplicate joints after nested refinement");
+            Test(nested.Result.Elements.Count(e=>e.Property==2)==3168 && nested.Result.Elements.Count(e=>e.Property==4)==156,"Each prior wall quad becomes four, each beam two");
+            Test(nested.Floors.All(f=>Near(f.Rim,20)) && Near(nested.Floors.Sum(f=>f.Area),66),"Nested area and perimeter");
+            Test(nested.Result.Elements.SelectMany(e=>e.Nodes).Distinct().Count()==nested.Result.Nodes.Count,"All wall nodes connected");
+            Reject(()=>Grid.Build(stack,.4,true,true),"uniform nested");
+            var broken=Beams();
+            broken.Elements[26].Nodes=new[]{4,6};
+            Reject(()=>Plan.Import(broken),"single shared");
+            broken=Beams();broken.Elements.Add(new Element{Type=10,Property=4,Nodes=new[]{5,4}});
+            Reject(()=>Plan.Import(broken),"Duplicate beam");
+            var gap=Reader.Read(Path.Combine(coarseDir,"mesh.scad.txt"),Dialect.Scad);
+            gap.Elements.RemoveAt(g.Members.Contacts.First(c=>c.IsWall).First+2);
+            Reject(()=>Plan.Import(gap),"Gap or overlap");
+        }
+        static void LocalChecks(string root)
+        {
+            var p=Plan.Load("local.mesh","plan");
+            var g=Grid.Build(p,.6,true,true);
+            var bands=Grid.Build(p,.6,true);
+            Test(g.Cells.Count==1200 && bands.Cells.Count==1496 && g.Applied==2,"Fewer quads with two compact patches");
+            Test(Near(g.Area,210.6) && Near(g.Rim,69.6) && Incidence(g),"Compact patch area, openings and topology");
+            Test(g.Cells.Where(c=>c.Support).All(c=>Near(c.MinAngle,90) && c.Ratio<=1.05001),"Straight, nearly square contact cells");
+            Test(g.Cells.Where(c=>c.Border).All(c=>c.Corners==null),"Local grading never moves the perimeter");
+            Test(g.Cells.Any(c=>c.MinAngle<89.99) && g.Cells.All(c=>!c.Review && c.MaxAngle<=105),"All transitions remain inside the span");
+            Test(g.Cells.All(c=>Near(c.Area,Geometry.Measure(g.Result,g.Result.Elements[c.Id-1])[0])),"Independent general quad areas");
+            Test(g.Cells.All(c=>c.Contains(c.Points().Average(a=>a[0]),c.Points().Average(a=>a[1]))),"Hover test uses final corners");
+            Output.Export(g,Path.Combine(root,"local"));
+            Test(File.ReadAllLines(Path.Combine(root,"local","patches.csv")).Length==3,"Local patch log");
+            var close=Grid.Build(Plan.Parse(Base+"column .2 1 .4 .4"),.5,true,true);
+            Test(close.Applied==0 && close.Patches.Single().Contains("boundary"),"Explain skipped boundary patch");
+            var loaded=Junction();
+            foreach(var n in loaded.Nodes){n[0]*=3;n[1]*=3;}
+            var mixed=Grid.Build(Plan.Import(loaded),.6,true,true);
+            Test(mixed.Applied>=1 && mixed.Balance.Count==6,"Loaded column patch with preserved forces and moments "+string.Join(" | ",mixed.Patches));
+            Test(mixed.Result.Nodes.Take(loaded.Nodes.Count).Zip(loaded.Nodes,(a,b)=>a.SequenceEqual(b)).All(t=>t),"Keep loaded joint IDs and points");
+        }
+        static void SampleChecks(string root)
+        {
+            var m=Beams();
+            var left=new[]{new Sample(1,"beam",27,4,50,1,"N","tf",2),new Sample(1,"beam",27,5,52,2,"N","tf",9)};
+            var right=new[]{new Sample(1,"beam",27,4,95,1,"N","tf",-1),new Sample(1,"beam",27,5,99,2,"N","tf",10)};
+            var output=new StringWriter();
+            var rows=Comparison.Compare(left,right,m,output);
+            Test(rows[1]=="1,beam,N,tf,2,3,10,30,27,4,2,-1","Pair original bar ends and normalize by fine-group peak");
+            Test(output.ToString().Contains("50,1,95,1,2,-1,-3,3"),"Signed changes and both solver IDs");
+            var zero=new[]{new Sample(1,"beam",27,4,1,1,"N","tf",0)};
+            Test(Comparison.Compare(zero,zero,m,new StringWriter())[1].Contains(",0,0,,27"),"No percent at zero denominator");
+            Reject(()=>Comparison.Compare(left,right.Reverse().ToArray(),m,new StringWriter()),"mismatched result");
+            Reject(()=>Comparison.Compare(left,zero,m,new StringWriter()),"selection sizes");
+            Reject(()=>new Sample(1,"beam",27,4,2,1,"N","tf",double.NaN),"non-finite");
+            Reject(()=>new Sample(1,"beam",27,4,2,1,"N","tf",1.3e-41),"subnormal");
+            File.WriteAllLines(Path.Combine(root,"summary.csv"),rows);
+        }
+
         [STAThread]
         public static int Main()
         {
@@ -262,10 +349,31 @@ namespace SmartMesher
                 PreviewChecks(root);
                 MultiLevelChecks(root);
                 PolygonChecks();
+                BeamChecks(root);
+                LocalChecks(root);
+                SampleChecks(root);
                 Application.EnableVisualStyles();
+                using(var dialog=new CompareForm())
+                {
+                    Test(dialog.LoadSummary(root)==1,"Comparison table render");
+                    Test(dialog.ShowExample()==36,"Built-in comparison from two solved models");
+                    string example=Environment.GetEnvironmentVariable("MESHER_COMPARISON");
+                    if(!string.IsNullOrEmpty(example))
+                    {
+                        Directory.CreateDirectory(example);
+                        dialog.ShowInTaskbar=false;dialog.StartPosition=FormStartPosition.Manual;
+                        dialog.Location=new Point(-16000,-16000);dialog.Show();dialog.PerformLayout();
+                        using(var image=new Bitmap(dialog.Width,dialog.Height))
+                        {
+                            dialog.DrawToBitmap(image,new Rectangle(0,0,image.Width,image.Height));
+                            var target=Path.Combine(example,"comparison.png");
+                            if(!File.Exists(target))image.Save(target,System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                }
                 using(var form=new Desk())
                 {
-                    Test(form.Current!=null && form.Current.Floors.Count==3 && form.Current.AllCells.Count()==891,"Windows form and embedded example");
+                    Test(form.Current!=null && form.Current.Floors.Count==3 && form.Current.AllCells.Count()==1287,"Windows form and embedded example");
                     form.ShowInTaskbar=false;
                     form.StartPosition=FormStartPosition.Manual;
                     form.Location=new Point(-16000,-16000);
@@ -286,7 +394,7 @@ namespace SmartMesher
                     Test(viewport.AssemblyMode,"Return to all levels");
                     var buttons=form.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<Button>()).ToArray();
                     buttons.Single(btn=>btn.Text=="Plan").PerformClick();
-                    Test(form.Current!=null && Near(form.Current.Area,192.6) && !box.Visible,"Switch to the editable polygon example");
+                    Test(form.Current!=null && Near(form.Current.Area,210.6) && form.Current.Applied==2 && !box.Visible,"Switch to the editable polygon example");
                 }
                 Console.WriteLine(count+" checks passed.");return 0;
             }

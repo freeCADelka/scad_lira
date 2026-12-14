@@ -37,12 +37,11 @@ namespace SmartMesher
                 foreach(var c in g.Cells)
                 {
                     var r=rect(c.Shape);
-                    if(g.Input.Outline==null && !ctx.VisibleClipBounds.IntersectsWith(r))continue;
+                    if(c.Corners==null && g.Input.Outline==null && !ctx.VisibleClipBounds.IntersectsWith(r))continue;
                     brush.Color=c==selected?Color.Gold:c.Review?Alert:c.Support?Supported:c.Border?Edge:Interior;
-                    if(g.Input.Outline!=null)
+                    if(c.Corners!=null || g.Input.Outline!=null)
                     {
-                        var corners=new[]{new PointF(r.Left,y(c.BL)),new PointF(r.Right,y(c.BR)),
-                            new PointF(r.Right,y(c.TR)),new PointF(r.Left,y(c.TL))};
+                        var corners=c.Points().Select(p=>new PointF(x(p[0]),y(p[1]))).ToArray();
                         ctx.FillPolygon(brush,corners);
                         if(r.Width>2 && r.Height>2)ctx.DrawPolygon(line,corners);
                     }
@@ -60,6 +59,12 @@ namespace SmartMesher
                     else if(guide.Area==0)ctx.DrawLine(wall,b.Left,b.Bottom,b.Right,b.Top);
                     else ctx.DrawRectangle(wall,b.X,b.Y,b.Width,b.Height);
                 }
+                using(var beam=new Pen(Color.FromArgb(154,75,25),4))
+                    foreach(var c in g.BeamsAtLevel)
+                    {
+                        var b=rect(c.Trace);
+                        ctx.DrawLine(beam,b.Left,b.Bottom,b.Right,b.Top);
+                    }
                 foreach(var c in g.ColumnsAtLevel)
                 {
                     var b=rect(c.Trace);
@@ -116,6 +121,7 @@ namespace SmartMesher
             {
                 Archive(g,tmp,Dialect.Lira);
                 Archive(g,tmp,Dialect.Scad);
+                SolvedMesh.Record(g,tmp);
                 if(g.Input.Recipe!=null) File.WriteAllText(Path.Combine(tmp,"source.mesh"),g.Input.Recipe);
                 Image(g,Path.Combine(tmp,"preview.png"));
                 using(var w=new StreamWriter(Path.Combine(tmp,"levels.csv"),false,new UTF8Encoding(true)))
@@ -135,27 +141,31 @@ namespace SmartMesher
                 if(g.Input.Members.Contacts.Count>0)AssemblyView.Save(g,Path.Combine(tmp,"assembly.png"));
                 using(var w=new StreamWriter(Path.Combine(tmp,"quality.csv"),false,new UTF8Encoding(true)))
                 {
-                    w.WriteLine("element,parent,zone,u_min_m,v_min_m,u_max_m,v_max_m,area_m2,aspect,review,min_angle_deg,max_angle_deg,min_scaled_jacobian,v_bl,v_br,v_tr,v_tl,z_m");
+                    w.WriteLine("element,parent,zone,u_min_m,v_min_m,u_max_m,v_max_m,area_m2,aspect,review,min_angle_deg,max_angle_deg,min_scaled_jacobian,v_bl,v_br,v_tr,v_tl,z_m,u_bl,u_br,u_tr,u_tl");
                     foreach(var floor in g.Floors)
                     foreach(var c in floor.Cells)
                     {
-                        var b=c.Shape;
-                        w.WriteLine(c.Id+","+b.Parent+","+c.Zone+","+string.Join(",",new[]{b.L,Math.Min(c.BL,c.BR),b.R,Math.Max(c.TR,c.TL),c.Area,c.Ratio}.Select(Numbers.F))+","+c.Review+","+
-                            string.Join(",",new[]{c.MinAngle,c.MaxAngle,c.Scaled,c.BL,c.BR,c.TR,c.TL,floor.Input.Z}.Select(Numbers.F)));
+                        var pts=c.Points();
+                        w.WriteLine(c.Id+","+c.Shape.Parent+","+c.Zone+","+string.Join(",",new[]{pts.Min(p=>p[0]),pts.Min(p=>p[1]),pts.Max(p=>p[0]),pts.Max(p=>p[1]),c.Area,c.Ratio}.Select(Numbers.F))+","+c.Review+","+
+                            string.Join(",",new[]{c.MinAngle,c.MaxAngle,c.Scaled,c.BL,c.BR,c.TR,c.TL,floor.Input.Z}.Concat(pts.Select(p=>p[0])).Select(Numbers.F)));
                     }
                 }
                 using(var w=new StreamWriter(Path.Combine(tmp,"contacts.csv"),false,new UTF8Encoding(true)))
                 {
-                    w.WriteLine("kind,source_element,slab_node_a,slab_node_b,far_z_m,first_element,last_element,contact_segments,vertical_rows,base_z_m,both_ends_on_slabs");
+                    w.WriteLine("kind,source_element,slab_node_a,slab_node_b,far_z_m,first_element,last_element,contact_segments,vertical_rows,base_z_m,both_ends_on_slabs,base_attached,far_attached");
                     foreach(var c in g.Members.Contacts)
-                        w.WriteLine((c.IsWall?"wall":"column")+","+c.Parent+","+c.Start+","+c.End+","+Numbers.F(c.Z)+","+c.First+","+c.Last+","+(c.IsWall?c.Along:0)+","+c.Height+","+Numbers.F(c.BaseZ)+","+c.Both);
+                        w.WriteLine(c.Kind+","+c.Parent+","+c.Start+","+c.End+","+Numbers.F(c.Z)+","+c.First+","+c.Last+","+(c.Column?0:c.Along)+","+c.Height+","+Numbers.F(c.BaseZ)+","+c.Both+","+c.BaseAttached+","+c.FarAttached);
                 }
                 File.WriteAllLines(Path.Combine(tmp,"balance.csv"),new[]{"case,side,applications,Fx_tf,Fy_tf,Fz_tf,Mx_tf_m,My_tf_m,Mz_tf_m"}.Concat(g.Balance));
                 File.WriteAllLines(Path.Combine(tmp,"level-balance.csv"),new[]{"case,z_min_m,z_max_m,side,applications,Fx_tf,Fy_tf,Fz_tf,Mx_tf_m,My_tf_m,Mz_tf_m"}.Concat(g.LevelBalance));
+                if(g.LocalMode)File.WriteAllLines(Path.Combine(tmp,"patches.csv"),
+                    new[]{"z_m,center_u_m,center_v_m,status,offset_fraction"}.Concat(g.Floors.SelectMany(f=>f.Patches)));
                 var notes=new StringBuilder();
+
                 notes.AppendLine("# Smart Mesher / geometric checks").AppendLine().AppendLine(g.Summary()).AppendLine();
                 notes.AppendLine("Total boundary length including cutouts in metres = "+g.Floors.Sum(f=>f.Rim).ToString("0.########",CultureInfo.InvariantCulture));
-                notes.AppendLine("Enhanced support refinement = "+(g.Refine?"on":"off")+".");
+                if(g.LocalMode)notes.AppendLine("Local grading applied at "+g.Floors.Sum(f=>f.Applied)+" of "+g.Floors.Sum(f=>f.Patches.Count)+" point or footprint guides. See patches.csv.");
+                else if(g.Split==0)notes.AppendLine("Enhanced support refinement = "+(g.Refine?"on":"off")+".");
                 notes.AppendLine("Slab levels = "+g.Floors.Count+". See levels.csv for overlapping perimeter and support counts.");
                 notes.AppendLine().AppendLine("| Level | Z (m) | Quads | Area (m²) | Boundary (m) | Review |").AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
                 int level=0;
@@ -167,6 +177,7 @@ namespace SmartMesher
                 notes.AppendLine("Target spacing in metres = "+Numbers.F(g.Step));
                 notes.AppendLine("Slab minimum angle in degrees = "+g.AllCells.Min(c=>c.MinAngle).ToString("0.00",CultureInfo.InvariantCulture));
                 notes.AppendLine("Slab minimum scaled Jacobian = "+g.AllCells.Min(c=>c.Scaled).ToString("0.000",CultureInfo.InvariantCulture));
+                notes.AppendLine("Beams = "+g.Members.Beams+". Nested split factor = "+g.Split+".");
                 notes.AppendLine("Detected vertical bars = "+g.Input.Members.Columns+". Wall panels = "+g.Input.Members.Walls+". See contacts.csv.");
                 notes.AppendLine("The region counts below cover the slab only. Total exported elements = "+g.Result.Elements.Count+".");
                 notes.AppendLine("Triangles = 0. Review flags = "+g.AllCells.Count(c=>c.Review)+".");
@@ -191,14 +202,22 @@ namespace SmartMesher
 
     internal static class Command
     {
+        [STAThread]
         public static int Main(string[] args)
         {
             try
             {
-                Plan.Check(args.Length==4 || (args.Length==5 && args[4]=="--refine"),"smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine]");
-                var grid=Grid.Build(Plan.Load(args[1],args[0]),Numbers.D(args[2]),args.Length==5);
+                if(args.Length>0 && args[0]=="compare")
+                {
+                    Plan.Check(args.Length==6,"smart-mesher compare COARSE_DIR COARSE_SOLVER.txt FINE_DIR FINE_SOLVER.txt NEW_FOLDER");
+                    Console.WriteLine(Comparison.Run(args[1],args[2],args[3],args[4],args[5]));
+                    return 0;
+                }
+                Plan.Check(args.Length==4 || (args.Length==5 && (args[4]=="--refine" || args[4]=="--local")),"smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine|--local]");
+                var grid=Grid.Build(Plan.Load(args[1],args[0]),Numbers.D(args[2]),args.Length==5,args.Length==5 && args[4]=="--local");
                 Output.Export(grid,args[3]);
                 Console.WriteLine(grid.Floors.Count+" level(s)   |   "+grid.Summary());
+                if(grid.LocalMode)Console.WriteLine("Local patches applied: "+grid.Floors.Sum(f=>f.Applied)+" of "+grid.Floors.Sum(f=>f.Patches.Count));
                 Console.WriteLine("See report.md and quality.csv in "+args[3]);
                 return 0;
             }

@@ -12,7 +12,9 @@ namespace SmartMesher
         {
             public int Parent,Start,End,Other,Axis;
             public double BaseZ,Z;
-            public bool Both;
+            public bool Both,BaseAttached,FarAttached,Beam;
+            public bool Column {get{return !IsWall && !Beam;}}
+            public string Kind {get{return IsWall?"wall":Beam?"beam":"column";}}
             public bool IsWall,Flip,Swap;
             public Box Trace;
             public int First,Last,Along,Height;
@@ -20,7 +22,9 @@ namespace SmartMesher
         }
         public readonly List<Contact> Contacts=new List<Contact>();
         public readonly Dictionary<int,List<int>> Children=new Dictionary<int,List<int>>();
-        public int Columns {get{return Contacts.Count(t=>!t.IsWall);}}
+        public bool Stacked;
+        public int Columns {get{return Contacts.Count(t=>t.Column);}}
+        public int Beams {get{return Contacts.Count(t=>t.Beam);}}
         public int Walls {get{return Contacts.Count(t=>t.IsWall);}}
         static long Edge(int a,int b){return ((long)Math.Min(a,b)<<32)+Math.Max(a,b);}
         static bool Horizontal(Model m,Element e)
@@ -77,7 +81,7 @@ namespace SmartMesher
 
             }
 
-            var levels=new Dictionary<int,double>();
+            var beams=new HashSet<long>();
             var linked=new HashSet<double>();
             var occupiedEdges=new HashSet<long>();
             var columns=new HashSet<int>();
@@ -87,7 +91,20 @@ namespace SmartMesher
             {
                 i++;
                 if(e.Type==51 || Horizontal(m,e))continue;
-                Plan.Check(e.Type==10 || e.Type==44,"Only type 10 vertical bars and type 44 wall panels can meet a floor.");
+                Plan.Check(e.Type==10 || e.Type==44,"Expected type 10 columns or beams and rectangular type 44 wall panels.");
+                if(e.Type==10 && m.Nodes[e.Nodes[0]-1][2]==m.Nodes[e.Nodes[1]-1][2])
+                {
+                    int start=e.Nodes[0],end=e.Nodes[1];
+                    var n=m.Nodes[start-1];var v=m.Nodes[end-1];
+                    long key=Edge(start,end);
+                    Plan.Check(edges.Contains(key),"Beam "+i+" must span a single shared source slab edge.");
+                    Plan.Check(beams.Add(key),"Duplicate beam on a slab edge.");
+                    var trace=new Box(n[0],n[1],v[0],v[1]);
+                    Contacts.Add(new Contact{Beam=true,Both=true,Parent=i,Start=start,End=end,Other=end,Trace=trace,
+                        BaseZ=n[2],Z=n[2],Axis=n[0]==v[0]?1:0,BaseAttached=true,FarAttached=true});
+                    floors[n[2]].Add(trace,floors[n[2]].Guides);
+                    continue;
+                }
                 var ends=e.Nodes.GroupBy(id=>m.Nodes[id-1][2]).OrderBy(side=>side.Key).ToArray();
                 Plan.Check(ends.Length==2 && ends.All(side=>side.Count()==e.Nodes.Length/2),
                     "Expected vertical member "+i+" with two level ends.");
@@ -95,15 +112,15 @@ namespace SmartMesher
                 Plan.Check(hi-lo>=.0001,"Vertical member "+i+" is too short.");
                 Plan.Check(!zs.Any(z0=>z0>lo && z0<hi),"Member "+i+" skips a slab level. Split at every floor.");
                 bool lower=floors.ContainsKey(lo),upper=floors.ContainsKey(hi);
-                Plan.Check(lower || upper,"Member "+i+" must share node IDs with a slab.");
-                bool both=lower && upper;
-                if(both)linked.Add(hi);
-                var floor=floors[lower?lo:hi];
-                var baseIds=ends[lower?0:1].ToArray();
-                var away=ends[lower?1:0].ToArray();
-                double z=lower?hi:lo;
-                int sign=lower?1:-1;
-                Plan.Check(baseIds.All(shellNodes.Contains) && (!both || away.All(shellNodes.Contains)),
+                Plan.Check(e.Type==44 || lower || upper,"Column "+i+" must share node IDs with a slab.");
+                if(lower && upper)linked.Add(hi);
+                bool up=lo>=zs[0];
+                var baseIds=ends[up?0:1].ToArray();
+                var away=ends[up?1:0].ToArray();
+                double z=up?hi:lo,baseZ=up?lo:hi;
+                int sign=up?1:-1;
+                bool firstAttached=floors.ContainsKey(baseZ),lastAttached=floors.ContainsKey(z);
+                Plan.Check((!firstAttached || baseIds.All(shellNodes.Contains)) && (!lastAttached || away.All(shellNodes.Contains)),
                     "Member "+i+" has a missing slab joint. Resolve source connectivity.");
                 foreach(int k in baseIds)
                 {
@@ -111,34 +128,31 @@ namespace SmartMesher
                     Plan.Check(away.Any(j=>m.Nodes[j-1][0]==n[0] && m.Nodes[j-1][1]==n[1]),"Member "+i+" is inclined or skewed.");
                 }
                 var a=m.Nodes[baseIds[0]-1];var b=m.Nodes[baseIds.Last()-1];
-                var c=new Contact{Parent=i,Start=baseIds[0],End=baseIds.Last(),BaseZ=floor.Z,Z=z,Both=both,Other=away[0],IsWall=e.Type==44,
+                var c=new Contact{Parent=i,Start=baseIds[0],End=baseIds.Last(),BaseZ=baseZ,Z=z,Both=lower && upper,
+                    BaseAttached=firstAttached,FarAttached=lastAttached,Other=away[0],IsWall=e.Type==44,
                     Trace=new Box(a[0],a[1],b[0],b[1])};
                 if(c.IsWall)
                 {
                     long edge=Edge(c.Start,c.End);
                     long far=Edge(away[0],away.Last());
-                    Plan.Check(edges.Contains(edge) && (!both || edges.Contains(far)),"Wall "+i+" must share an entire source edge with the slab.");
+                    Plan.Check((!firstAttached || edges.Contains(edge)) && (!lastAttached || edges.Contains(far)),"Wall "+i+" must share an entire source edge with the slab.");
                     Plan.Check(occupiedEdges.Add(sign*edge) && occupiedEdges.Add(-sign*far),"Duplicate wall on the same side of a slab edge.");
                     Plan.Check(a[0]==b[0] || a[1]==b[1],"Expected an axis-aligned wall.");
-                    if(!both)
-                    {
-                        Plan.Check(!levels.ContainsKey(sign) || levels[sign]==z,"Use one exterior wall height per side.");
-                        levels[sign]=z;
-                    }
                     foreach(int id in away)corners.Add(-sign*id);
                     corners.Add(c.Start*sign);corners.Add(c.End*sign);
                     c.Axis=a[0]==b[0]?1:0;
                     var first=m.Nodes[e.Nodes[0]-1];var second=m.Nodes[e.Nodes[1]-1];
                     c.Swap=first[2]!=second[2];
-                    c.Flip=first[2]!=floor.Z;
+                    c.Flip=first[2]!=baseZ;
                     // Reconstruct columns in source local order, including reversed wall axes.
                     if(first[c.Axis]!=a[c.Axis]){int k=c.Start;c.Start=c.End;c.End=k;}
                 }
                 else Plan.Check(columns.Add(sign*c.Start) && columns.Add(-sign*c.Other),"Duplicate vertical bar at a slab node.");
                 Contacts.Add(c);
-                floor.Add(c.Trace,floor.Guides);
-                if(both)floors[z].Add(c.Trace,floors[z].Guides);
+                if(firstAttached)floors[baseZ].Add(c.Trace,floors[baseZ].Guides);
+                if(lastAttached)floors[z].Add(c.Trace,floors[z].Guides);
             }
+            CheckStacks(zs,linked);
             Plan.Check(linked.Count==zs.Length-1,"Disconnected levels. Each adjacent floor pair needs a shared wall or bar.");
             Plan.Check(!columns.Overlaps(corners),"A column coincides with a wall end. Model that joint explicitly.");
             var points=new HashSet<int>(m.Supports.Keys);
@@ -148,6 +162,81 @@ namespace SmartMesher
                 var n=m.Nodes[id-1];
                 var floor=floors[n[2]];
                 floor.Add(new Box(n[0],n[1],n[0],n[1]),floor.Guides);
+            }
+        }
+
+        // A wall strip has a constant plan trace from slab to slab. Its
+        // internal courses keep their own parent IDs, properties and loads.
+        static int Tier(double[] zs,double z)
+        {
+            int k=Array.BinarySearch(zs,z);
+            return k<0?~k:k+1;
+        }
+        void CheckStacks(double[] zs,HashSet<double> linked)
+        {
+            var seams=new Dictionary<Tuple<double,double,double,int>,double>();
+            foreach(var group in Contacts.Where(c=>c.IsWall).GroupBy(c=>new {
+                c.Trace.L,c.Trace.B,c.Trace.R,c.Trace.T,
+                Tier=Tier(zs,Math.Min(c.BaseZ,c.Z))
+            }))
+            {
+                bool below=group.Key.Tier==0;
+                var strip=group.OrderBy(c=>below?-c.BaseZ:c.BaseZ).ToArray();
+                Plan.Check(strip[0].BaseAttached,"Detached wall row at element "+strip[0].Parent+".");
+                for(int i=1;i<strip.Length;i++)
+                {
+                    Plan.Check(strip[i-1].Z==strip[i].BaseZ,"Gap or overlap in a wall strip at element "+strip[i].Parent+".");
+                    Stacked=true;
+                }
+                if(!below && group.Key.Tier<zs.Length)
+                {
+                    Plan.Check(strip.Last().FarAttached,"Incomplete wall strip before the next slab.");
+                    linked.Add(strip.Last().Z);
+                }
+                foreach(var c in strip)
+                    foreach(var pt in new[]{Tuple.Create(c.Trace.L,c.Trace.B),Tuple.Create(c.Trace.R,c.Trace.T)})
+                    {
+                        var key=Tuple.Create(pt.Item1,pt.Item2,c.BaseZ,Math.Sign(c.Z-c.BaseZ));
+                        double z;
+                        Plan.Check(!seams.TryGetValue(key,out z) || z==c.Z,"Incompatible wall rows at a shared corner.");
+                        seams[key]=c.Z;
+                    }
+            }
+        }
+
+        static int FindNode(Dictionary<Tuple<double,double,double>,int> nodes,double[] point)
+        {
+            int id;
+            Plan.Check(nodes.TryGetValue(Tuple.Create(point[0],point[1],point[2]),out id),"Beam node not found in slab.");
+            return id;
+        }
+
+        void SplitBeams(Grid g,Dictionary<Tuple<double,double,double>,int> nodes,HashSet<long> edges)
+        {
+            foreach(var c in Contacts.Where(t=>t.Beam))
+            {
+                var src=g.Input.Original;
+                var start=src.Nodes[c.Start-1];var end=src.Nodes[c.End-1];
+                var line=c.Axis==0?g.Us:g.Vs;
+                int a=Array.BinarySearch(line,start[c.Axis]),b=Array.BinarySearch(line,end[c.Axis]);
+                Plan.Check(a>=0 && b>=0 && a!=b,"Missing beam station.");
+                var children=new List<int>();int prev=c.Start;
+                c.First=g.Result.Elements.Count+1;
+                double length=0;
+                for(int k=a;k!=b;)
+                {
+                    k+=Math.Sign(b-a);
+                    var xy=(double[])start.Clone();xy[c.Axis]=line[k];
+                    int id=FindNode(nodes,xy);
+                    Plan.Check(edges.Contains(Edge(prev,id)),"Beam lost a shared slab edge.");
+                    var child=new Element{Type=10,Property=src.Elements[c.Parent-1].Property,Nodes=new[]{prev,id}};
+                    g.Result.Elements.Add(child);
+                    length+=Geometry.Measure(g.Result,child)[0];
+                    children.Add(g.Result.Elements.Count);prev=id;
+                }
+                Plan.Check(prev==c.End && Numbers.Near(length,Geometry.Measure(src,src.Elements[c.Parent-1])[0]),"Beam length changed.");
+                c.Last=g.Result.Elements.Count;c.Along=children.Count;
+                Children[c.Parent]=children;
             }
         }
 
@@ -176,12 +265,13 @@ namespace SmartMesher
                 plateEdges.Add(Edge(q[0],q[1]));plateEdges.Add(Edge(q[1],q[3]));
                 plateEdges.Add(Edge(q[3],q[2]));plateEdges.Add(Edge(q[2],q[0]));
             }
-            foreach(var c in Contacts.Where(t=>!t.IsWall))
+            foreach(var c in Contacts.Where(t=>t.Column))
             {
                 c.First=c.Last=m.Elements.Count+1;c.Along=c.Height=1;
                 m.Elements.Add(src.Elements[c.Parent-1]);
                 Children[c.Parent]=new List<int>{c.First};
             }
+            SplitBeams(g,index,plateEdges);
             foreach(var side in Contacts.Where(t=>t.IsWall).GroupBy(t=>new { t.BaseZ,t.Z }))
             {
                 double span=Math.Abs(side.Key.Z-side.Key.BaseZ);
@@ -210,6 +300,7 @@ namespace SmartMesher
                     double upper=Math.Floor(1.8*span/longest+1e-8);
                     height=Math.Max(lower,Math.Min(upper,Math.Round(best)));
                 }
+                if(g.Split>0)height=g.Split;
                 Plan.Check(span>=.0001 && height*strips+m.Elements.Count<=220000,"Wall refinement exceeds the size or height limit.");
                 int rows=(int)height;
                 foreach(var c in side)
@@ -232,8 +323,8 @@ namespace SmartMesher
                     double area=0;
                     for(int u=0;u<c.Along;u++)
                     {
-                        Plan.Check(plateEdges.Contains(Edge(ids[u,0],ids[u+1,0])),"Wall and slab refinement lost a common edge.");
-                        Plan.Check(!c.Both || plateEdges.Contains(Edge(ids[u,rows],ids[u+1,rows])),"Missing opposite wall and slab edge.");
+                        Plan.Check(!c.BaseAttached || plateEdges.Contains(Edge(ids[u,0],ids[u+1,0])),"Wall and slab refinement lost a common edge.");
+                        Plan.Check(!c.FarAttached || plateEdges.Contains(Edge(ids[u,rows],ids[u+1,rows])),"Missing opposite wall and slab edge.");
                         double w=Math.Abs(line[from+u*dir]-line[from+(u+1)*dir]);
                         for(int v=0;v<rows;v++)
                         {

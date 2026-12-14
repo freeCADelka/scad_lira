@@ -2,29 +2,35 @@
 
 # Smart Mesher
 
-**Available · Preview 0.3.0 · Windows x64**
+**Available · Preview 0.4.0 · Windows x64**
 
 [Download Smart Mesher](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip) · [Checksums](https://github.com/jatvardur28/scad_lira/blob/main/downloads/SHA256.md) · [Model Converter](https://github.com/jatvardur28/scad_lira/tree/main/tools/converter)
 
-Generate an all-quad slab plan or refine connected floors, walls and columns from a static text model. Review the joints in 3D, select an elevation to inspect the mesh and compare load totals before and after subdivision. Files stay local.
+Generate an all-quad slab plan or refine connected floors, beams, walls and columns from a static text model. Review the joints in 3D, select an elevation to inspect the mesh and compare load totals before and after subdivision. Files stay local.
 
-![Smart Mesher with three slab levels, wall panels and column axes](desktop.png)
+![Three slab levels with wall panels, columns and beams](desktop.png)
+
+**New in 0.4** · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare two LIRA solutions](#compare-two-lira-solutions)
 
 ## First mesh in a minute
 
 1. Extract the ZIP and open **SmartMesher.exe** on Windows x64 with .NET Framework 4.8. The executables are unsigned.
-2. The built-in **Three levels** example opens at a target spacing of 0.60 m. In **All levels / 3D**, green lines show wall contacts and dark lines show column axes.
+2. The built-in **Three levels** example opens at a target spacing of 0.60 m. In **All levels / 3D**, green lines show wall contacts, brown lines show beams and dark lines show column axes.
 3. Pick **Z = 6.4 m** in the elevation list to see the roof setback. Blue marks perimeter and opening edges. Green marks support contact, including corner contact. Orange calls for a closer look. Hover for element ID, area, minimum angle, edge ratio and scaled Jacobian. Scroll to zoom and double-click to fit.
-4. Change **Target spacing** to 0.40 m and press **Build mesh**. Try **Plan** to edit the polygon example. **Three levels** restores the multi-level input.
+4. Change **Target spacing** to 0.40 m and press **Build mesh**. Try **Plan** to edit a slab with two columns and an opening. **Three levels** restores the multi-level input.
 5. Choose **Export checked files** and type a new folder name. The export always includes the full model, even when viewing a single floor. Existing folders are protected. Start with `report.md` and `levels.csv` before importing either archive.
 
 ## Two inputs
 
 ### Connected floors
 
-Choose **Open file** and select **LIRA archive** for [levels.lira.txt](levels.lira.txt) or [junction.lira.txt](junction.lira.txt). Choose **SCAD archive** for a SCAD TXT file. The mode cannot be inferred from the extension.
+Choose **Open file** and select **LIRA archive** for [beams.lira.txt](beams.lira.txt), [levels.lira.txt](levels.lira.txt) or [junction.lira.txt](junction.lira.txt). Choose **SCAD archive** for a SCAD TXT file. The mode cannot be inferred from the extension.
 
 The program groups slabs by Z and uses the union of all locked X and Y coordinates. Each level keeps its own footprint, openings and guides. The same strip subdivisions run through all levels, including floors with different outlines. An element spanning two slabs is processed once. A wall must share a full plate edge at each attached end. Its vertical rows match neighboring panels in the same tier. Every wall segment at a slab is checked against the slab node IDs. The 3D view is a [fixed transparent projection](assembly.png).
+
+A **horizontal type 10 beam** must follow one full source slab edge at its elevation and share both node IDs. Split a longer member at source plate corners before import. Each child follows a slab edge. The generator preserves the original section, end order and uniform global line loads, including on beams drawn in reverse. Inspect the first and last child IDs in `contacts.csv`.
+
+**Previously subdivided walls** can have several rectangular type 44 rows per tier. Each vertical strip must keep a constant plan trace and share complete seams with its neighbors. The program detects these rows and uses the same integer subdivision factor for each source plate edge. It rounds the longest slab side or wall row height divided by the target spacing up to a whole number. This preserves existing joints and can produce many cells. Choose a smaller step than the longest source side to get a finer mesh. Local grading is disabled for this pattern.
 
 A vertical bar marks a point on the grid. The program preserves bar orientation, section, restraints and applied actions. It does not infer a column footprint, rigid link, line support or bearing area from a section name.
 
@@ -83,7 +89,7 @@ outline 0 0 6 0 12 0.6 18 0 18 12 12 13.2 6 12 0 12
 
 The outline accepts 4–512 vertices. Either chain may have inward or outward bends up to 30° from local U. The highest point on the lower chain must stay below the lowest point on the upper chain. Rectangular openings must be internal and separated. Openings and support guides must fit within that common horizontal band. The program keeps that region straight, locks each boundary vertex and interpolates the rows between the protected region and each angled edge. It checks net area and total boundary length. Narrow transitions, overhangs, curves and arbitrary free-form polygons are outside this version.
 
-### Existing slab
+### TXT input limits
 
 In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must follow the [static exchange profile](https://github.com/jatvardur28/scad_lira/blob/main/docs/format.md). Smart Mesher accepts a **narrower** subset.
 
@@ -92,7 +98,7 @@ In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must 
 - The program rejects skipped levels, unattached members, duplicate contacts, hanging plate nodes, coincident IDs and bars along a wall end on the same side. A connectivity check cannot establish structural stability.
 - Original node IDs, point restraints, nodal springs, nodal forces and couples stay at their nodes. A uniform global pressure is copied to each child of its loaded parent. Element numbers change. Use `quality.csv` for the map.
 - A row of restrained nodes remains a set of point restraints. New intermediate nodes receive no inferred restraints. A guide at a spring or restrained node carries no assumed footprint.
-- A rotated or faceted plan can be generated for export. The TXT refinement reader requires axis-aligned rectangles, so it cannot re-refine an angled plan export. A previously refined multi-row wall also falls outside the input profile. Supply one panel row per tier. When comparing mesh sizes, start each run from the original source. Beams, local element loads, unresolved joints, triangles and nonplanar elements are excluded.
+- A rotated or faceted plan can be generated for export. The TXT refinement reader requires axis-aligned rectangles, so it cannot re-refine an angled plan export. Rebuild locally graded meshes from the original input as well. Curved or diagonal beams, wall openings within a strip, local element loads, unresolved joints, triangles and nonplanar elements are excluded.
 - Units are m and tf. Check the warnings if the source omitted its unit record. A native `.lir`, `.spr` or `.spf` requires a supported export first.
 
 ## Reading the result
@@ -103,15 +109,27 @@ In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must 
 | `preview.png`, `report.md` | Review the lowest plan, local axes, perimeter, net area, worst ratios and warnings. |
 | `levels.csv`, `level-01.png`, ... | Check slab areas, boundary lengths, ID ranges and quality by elevation. Perimeter and support counts overlap. Separate images are included for multi-level runs. |
 | `quality.csv` | Locate each slab cell by Z, refined ID, source parent (0 for plans), local corners, area, edge ratio, min/max angle and minimum scaled Jacobian. |
-| `contacts.csv` | Map each detected column or wall to its original slab nodes, base and far elevations, refined IDs, segments per attached edge, vertical rows and attachment at both ends. |
+| `contacts.csv` | Map each detected column, wall or beam to its original slab nodes, base and far elevations, refined IDs, segments per attached edge, vertical rows and attachment at both ends. |
+| `patches.csv` | Check which point or footprint guides received local grading, the fraction applied and the reason for any skip. Only written in local mode. |
+| `original.lira.txt`, `refinement.txt` | Keep the normalized source, spacing, mode and SHA-256 digests with the export for comparison. Only written for TXT input. |
 | `assembly.png` | View attached walls and bars in a transparent projection. Only produced for detected structural members. |
 | `balance.csv` | Compare global forces in tf and moments about the origin in tf·m per case. Counts can increase when pressure is subdivided. A header alone means there were no cases. |
 | `level-balance.csv` | Verify each loaded elevation or tier independently for each case. Point loads and slab loads use their own Z. A wall or bar load uses the Z interval of the original member. |
 | `lira-readback.csv`, `scad-readback.csv` | Compare the refined model to each serialized archive using the shared readers. A geometry-only run reports NO LOADS. |
 
+### Local grading
+
+![All-quad slab around a central opening and two supports](local.png)
+
+Choose **Plan** to open [local.mesh](local.mesh) with **Local grading at isolated supports** enabled. Build at 0.60 m. Toggle local grading off, keep **Extra refinement at supports** on and build again to compare cell counts.
+
+Local mode keeps the main grid and redistributes generated nodes around isolated points or column footprints. It omits the extra full-length offset lines for those guides. The displacement tapers to zero within three strips. The perimeter, openings, source nodes and locked axes stay in place. Small angle changes are allowed in the span. Contact cells in an accepted patch must retain right angles.
+
+The generator tries inward shifts from 38% down to 8% of the adjacent spacing. A trial requires positive corner determinants, angles from 75° to 105° and ratios up to 1.6 at supports and 2.0 elsewhere. A nearby wall, beam, boundary, locked station or another patch can prevent a shift. Check `patches.csv` before using the mesh. If a location was skipped, inspect it and try the full support refinement mode.
+
 ### How spacing is selected
 
-**Extra refinement at supports** is automatic for multiple levels. In the desktop app it starts enabled. For single-level command-line jobs, add `--refine` to enable it. Where space permits, the first two offsets from a guide are 0.45 and 1.05 times the target spacing. Contact strips target at most half the requested spacing. Enhanced mode requires right angles at contacts within 0.00001° and targets edge ratios up to 1.55 in critical strips and 2.0 in the span. These are inspection settings. Narrow clearances may require a smaller target or a different layout.
+Outside nested subdivision, **Extra refinement at supports** is automatic for multiple levels. In the desktop app it starts enabled. For single-level command-line jobs, add `--refine` to enable it. For guides using full strips, where space permits, the first two offsets from a guide are 0.45 and 1.05 times the target spacing. Contact strips target at most half the requested spacing. Enhanced mode requires right angles at contacts within 0.00001° and targets edge ratios up to 1.55 in critical strips and 2.0 in the span. These are inspection settings. Narrow clearances may require a smaller target or a different layout.
 
 The edge ratio for an oblique cell is its longest edge divided by its shortest. The scaled corner Jacobian is the signed sine of the corner angle. Cell orientation is checked before computing the minimum. The software marks angles under 75° for review and rejects angles below 60°, ratios above 2.5 in the span, or ratios above 1.8 at contacts, wall panels or boundaries. These thresholds guide mesh inspection and do not certify a design.
 
@@ -121,13 +139,34 @@ For a rectangle, the edge ratio is the longer side divided by the shorter side. 
 
 TXT refinement rounds newly inserted coordinates to five decimal places in metres to match the tested LIRA solver export. Locked source nodes keep their original coordinates. Rounding can affect spacing by up to 0.00001 m. The force and moment check uses an absolute tolerance of 1e-9 plus a relative tolerance of 1e-10. It does not establish equivalence of stresses, reactions, releases or stiffness formulations.
 
-Limits include 120,000 candidate cells across the entire stack including voids, a 0.005–100 m target spacing, 5,000 tiles per floor, 10,000 source elements, 25,000 input nodes and 12 MiB input files (2 MB for the plan editor). The minimum permitted station gap is the larger of 0.0001 m and target spacing divided by 40. Unsupported geometry stops the operation.
+Limits include 120,000 candidate cells across the entire stack including voids, a 0.005–100 m target spacing, 5,000 tiles per floor, 10,000 source elements, 220,000 output elements, 25,000 input nodes and 12 MiB input files (2 MB for the plan editor). The minimum permitted station gap is the larger of 0.0001 m and target spacing divided by 40. Unsupported geometry stops the operation.
+
+## Compare two LIRA solutions
+
+![Comparison window with displacement and member force differences](comparison.png)
+
+Open **Compare LIRA results → Show solved example** to inspect [36 summary rows](beams-summary.csv) without a solver. The example uses two actual solutions of the synthetic three-level model. For your own data, Smart Mesher reads completed runs through the installed [LIRA results API](https://help.liraland.com/ru-ru/extensions/lira-fem-res-api.html). The solves are performed separately in LIRA.
+
+1. Start both meshes from the same **loaded TXT model** with the same refinement options. Export to separate new folders. The fine mesh must have a smaller step and more slab cells. Keep all files together.
+2. Import each folder's `mesh.lira.txt` into LIRA-SAPR 2024 x64. Keep the original numbering, loads, units and model settings. Give each run a distinct name such as `Beam060` and `Beam040`. Solve each model and keep its solver files.
+3. In **Compare LIRA results**, select the coarse folder's `refinement.txt` and the matching solver-generated `Beam060.txt` in `%PUBLIC%\Documents\LIRA SAPR\LIRA SAPR 2024\Data`. Repeat for the fine run. Click **Compare and save** and choose a new output directory.
+4. Open `comparison.md` for the overview and solver fingerprints. Use `summary.csv` to find the largest changes and `samples.csv` for signed values, coordinates, section and element IDs.
+
+The reader requires the default public Documents **Data** and **Work** folders, a successful Russian 2024 calculation protocol and the registered 2024 x64 results library. It checks export hashes, regenerates each mesh, matches the solver inputs, checks file timestamps and validates case and result IDs. It supports up to 300,000 paired scalar values. Keep the model names unique and avoid recalculating while reading.
+
+**What is compared** · Global DX, DY and DZ in mm at original nodes and local N, My and Qz in tf or tf·m at both ends of original columns and beams. For a split beam, the first and last children supply the original end sections. Each signed difference is fine minus coarse. The percentage is the largest absolute difference divided by the largest fine magnitude for that case, member kind and component. For peaks at or below 1e-10 the field stays blank.
+
+In case 2, the largest beam Qz change is **0.8174 tf** at source beam 27, node 5, or **23.11%** of the fine beam Qz peak. In case 1, the largest DZ change is **0.00303 mm** at node 6. Inspect sensitive locations with further refinement. Two meshes alone cannot establish convergence. The comparison excludes shell stresses, reactions and interior beam stations.
 
 ## Command line
 
 Run from the extracted archive and choose a new output directory each time.
 
 ```bat
+smart-mesher.exe plan local.mesh 0.60 Local --local
+smart-mesher.exe lira beams.lira.txt 0.60 Coarse
+smart-mesher.exe lira beams.lira.txt 0.40 Fine
+smart-mesher.exe lira Coarse\mesh.lira.txt 0.20 Nested
 smart-mesher.exe lira levels.lira.txt 0.60 Levels
 smart-mesher.exe lira levels.lira.txt 0.40 FinerLevels
 smart-mesher.exe plan setback.mesh 0.60 Setback --refine
@@ -139,13 +178,24 @@ smart-mesher.exe scad plate.scad.txt 0.50 Refined
 smart-mesher.exe lira Refined\mesh.lira.txt 0.30 Finer
 ```
 
+After solving both runs with the names above, pass the **export folders** on the command line.
+
+```bat
+set "DATA=%PUBLIC%\Documents\LIRA SAPR\LIRA SAPR 2024\Data"
+smart-mesher.exe compare Coarse "%DATA%\Beam060.txt" Fine "%DATA%\Beam040.txt" Comparison
+```
+
 Exit code 0 indicates a completed export. Exit code 2 reports a rejected input or export error. To compile from the full repository run `tools\smart-mesher\build.cmd`. Append `test` for the regression suite.
 
 ## Checked examples
 
 | Input | Result |
 | --- | --- |
-| Three levels at 0.60 m | 891 slab quads, 792 wall quads, 9 bars, 1,803 nodes. The slabs cover 24, 24 and 18 m². All 90 wall contact segments share slab node IDs. LIRA-SAPR 2024 R2.3 solved this synthetic model and its regenerated TXT matched 1,690 load applications across four cases. |
+| Beams at 0.60 m | 1,287 slab quads, 792 wall quads, 9 columns, 78 beam segments and 2,223 nodes. All 90 wall contact segments matched. LIRA-SAPR 2024 R2.3 solved the model with 2,164 load applications. |
+| Beams at 0.40 m | 2,574 slab quads, 1,664 wall quads, 9 columns, 108 beam segments and 4,440 nodes. All 130 wall contact segments matched. The second solve had 4,353 load applications. The two solutions supplied 744 pairs across four cases. |
+| Beams reimported from 0.60 m at 0.20 m | 5,148 slab quads, 3,168 wall quads, 9 columns, 156 beam segments and 8,600 nodes. |
+| Local at 0.60 m | Both patches applied at 26%. 1,200 quads compared with 1,496 using full support strips. All 32 support cells have right angles, worst support ratio 1.05 and worst perimeter ratio 1.50. |
+| Three levels without beams at 0.60 m | 891 slab quads, 792 wall quads, 9 bars, 1,803 nodes. The slabs cover 24, 24 and 18 m². All 90 wall contact segments share slab node IDs. LIRA-SAPR 2024 R2.3 solved this synthetic model and its regenerated TXT matched 1,690 load applications across four cases. |
 | Same model at 0.40 m | 1,859 slab quads, 1,664 wall quads, 9 bars and 3,695 nodes. All 130 wall contact segments matched. Both meshes preserve slab areas, perimeters and applied forces and moments. This comparison checks geometry and load transfer only. |
 | Setback at 0.60 m with `--refine` | 5,895 slab quads, net 192.6 m², minimum angle 84.29°. Worst perimeter ratio 1.512. All 292 support cells have right angles, with a worst ratio of 1.524. |
 | Faceted outline at 0.60 m | 1,416 slab quads, net 210.6 m², minimum angle 78.69°, worst perimeter ratio 1.567 and worst support ratio 1.450. |
@@ -156,4 +206,4 @@ Exit code 0 indicates a completed export. Exit code 2 reports a rejected input o
 
 The multi-level, setback, faceted, courtyard, rotated and spring-supported slab examples passed an independent geometry check on serialized coordinates and connectivity. Live SCAD import remains unverified. Check the solver model separately after import.
 
-[Previous 0.2 guide and test set](https://github.com/jatvardur28/scad_lira/tree/687ebf022d72ac1a87f1fa3058dbd6d0ff23fdbe/tools/smart-mesher) · [0.1 guide and test set](https://github.com/jatvardur28/scad_lira/tree/b49ea3362c5919f5ea747c652bd320b82da54624/tools/smart-mesher)
+[Previous 0.3 guide and test set](https://github.com/jatvardur28/scad_lira/tree/d259ecd225fcdc852e1d62655583edd2773dd59b/tools/smart-mesher) · [0.2 guide and test set](https://github.com/jatvardur28/scad_lira/tree/687ebf022d72ac1a87f1fa3058dbd6d0ff23fdbe/tools/smart-mesher) · [0.1 guide and test set](https://github.com/jatvardur28/scad_lira/tree/b49ea3362c5919f5ea747c652bd320b82da54624/tools/smart-mesher)

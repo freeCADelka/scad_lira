@@ -22,6 +22,7 @@ namespace SmartMesher
             ctx.SmoothingMode=model.Elements.Count<15000?SmoothingMode.AntiAlias:SmoothingMode.None;
             using(var line=new Pen(Color.FromArgb(110,Output.Ink),1))
             using(var edge=new Pen(Output.Teal,3))
+            using(var beam=new Pen(Color.FromArgb(154,75,25),4))
             using(var column=new Pen(Output.Ink,6))
             using(var shell=new SolidBrush(Color.FromArgb(137,Output.Edge)))
             using(var wall=new SolidBrush(Color.FromArgb(155,Output.Supported)))
@@ -46,10 +47,11 @@ namespace SmartMesher
                 foreach(var c in g.Members.Contacts)
                 {
                     var a=pts[c.Start-1];
-                    if(c.IsWall)
+                    if(c.Beam)ctx.DrawLine(beam,a,pts[c.End-1]);
+                    else if(c.IsWall)
                     {
-                        ctx.DrawLine(edge,a,pts[c.End-1]);
-                        if(c.Both)
+                        if(c.BaseAttached)ctx.DrawLine(edge,a,pts[c.End-1]);
+                        if(c.FarAttached)
                         {
                             var trace=g.Input.Original.Elements[c.Parent-1].Nodes.Where(id=>model.Nodes[id-1][2]==c.Z).ToArray();
                             ctx.DrawLine(edge,pts[trace[0]-1],pts[trace[1]-1]);
@@ -82,7 +84,7 @@ namespace SmartMesher
             {
                 ctx.Clear(Color.White);
                 ctx.DrawString("Smart Mesher   /   Slab connections   /   "+g.Floors.Count+" level(s)",title,ink,40,26);
-                ctx.DrawString(g.Summary()+"    /    "+g.Input.Members.Columns+" vertical bars    /    "+g.Input.Members.Walls+" wall panels",body,ink,44,86);
+                ctx.DrawString(g.Summary()+"    /    "+g.Input.Members.Columns+" vertical bars    /    "+g.Input.Members.Walls+" wall panels    /    "+g.Members.Beams+" beams",body,ink,44,86);
                 Draw(ctx,g,new Rectangle(65,150,1270,665));
                 ctx.DrawString("Transparent view    /    Blue: slab     •     Green: walls and contact cells     •     Dark: column axes and joints",body,ink,44,860);
                 bmp.Save(file,ImageFormat.Png);

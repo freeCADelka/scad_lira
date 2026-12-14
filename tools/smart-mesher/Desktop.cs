@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Smart Mesher")]
 [assembly: AssemblyProduct("SCAD LIRA Structural Engineering Toolbox")]
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyFileVersion("0.4.0.0")]
 
 namespace SmartMesher
 {
@@ -57,7 +57,16 @@ namespace SmartMesher
             Cell cell=null;
             if(i>=0 && i<Floor.Nx)
             {
-                if(Floor.Input.Outline==null){if(j>=0 && j<Floor.Ny)cell=Floor.Map[i,j];}
+                if(Floor.LocalMode)
+                {
+                    for(int col=Math.Max(0,i-1);col<=Math.Min(Floor.Nx-1,i+1) && cell==null;col++)
+                        for(int row=0;row<Floor.Ny;row++)
+                        {
+                            var test=Floor.Map[col,row];
+                            if(test!=null && test.Contains(p.X,p.Y)){cell=test;break;}
+                        }
+                }
+                else if(Floor.Input.Outline==null){if(j>=0 && j<Floor.Ny)cell=Floor.Map[i,j];}
                 else for(int row=0;row<Floor.Ny;row++)
                 {
                     var c=Floor.Map[i,row];
@@ -92,13 +101,13 @@ namespace SmartMesher
         readonly Button export=new Button();
         readonly Button toggle=new Button();
         readonly ComboBox levels=new ComboBox();
-        readonly CheckBox refine=new CheckBox();
+        readonly CheckBox refine=new CheckBox(),local=new CheckBox();
         string mode="plan",file;
         static readonly string Example=ReadExample();
 
         static string ReadExample()
         {
-            using(var r=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("setback.mesh")))
+            using(var r=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("local.mesh")))
                 return r.ReadToEnd().Replace("\r","").Replace("\n",Environment.NewLine);
         }
         Label Caption(Control host,string name,int x,int y,int w,int h)
@@ -116,34 +125,50 @@ namespace SmartMesher
         {
             AutoScaleMode=AutoScaleMode.None;
             Font=new Font("Segoe UI",10);ForeColor=Output.Ink;BackColor=Color.White;
-            Text="Smart Mesher 0.3.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
+            Text="Smart Mesher 0.4.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
             ClientSize=new Size(1140,710); MinimumSize=new Size(1070,665);
             var top=new Panel{Dock=DockStyle.Top,Height=66,BackColor=Output.Ink,ForeColor=Color.White};
             var brand=Caption(top,"Smart Mesher",20,0,254,64);
             brand.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
-            var tag=Caption(top,"SCAD LIRA    /    STRUCTURAL ENGINEERING TOOLBOX      •      PREVIEW  0.3",280,0,620,64);
+            var tag=Caption(top,"SCAD LIRA    /    STRUCTURAL ENGINEERING TOOLBOX      •      PREVIEW  0.4",266,0,530,64);
             tag.ForeColor=Color.FromArgb(175,213,233);
+            top.Width=ClientSize.Width;
+            var compare=new Button();
+            ButtonAt(top,compare,"Compare LIRA results…",top.Width-227,15,206,delegate{
+                using(var dlg=new CompareForm())dlg.ShowDialog(this);
+            },true);
+            compare.Anchor=AnchorStyles.Top|AnchorStyles.Right;
             var left=new Panel{Dock=DockStyle.Left,Width=340,BackColor=Color.FromArgb(242,246,250)};
             var right=new Panel{Dock=DockStyle.Fill};
             Controls.Add(right);Controls.Add(left);Controls.Add(top);
             left.Height=right.Height=ClientSize.Height-top.Height;
             right.Width=ClientSize.Width-left.Width;
             ButtonAt(left,new Button(),"Open file…",18,16,94,Open,false);
-            ButtonAt(left,new Button(),"Plan",119,16,71,delegate{UsePlan(Example,"Setback  /  local U–V");},false);
+            ButtonAt(left,new Button(),"Plan",119,16,71,delegate{local.Checked=true;UsePlan(Example,"Local grading  /  U–V");},false);
             ButtonAt(left,new Button(),"Three levels",197,16,123,delegate{UseLevels();},false);
             source.SetBounds(18,58,306,30);source.TextAlign=ContentAlignment.MiddleLeft;source.AutoEllipsis=true;
             source.ForeColor=Output.Teal;left.Controls.Add(source);
-            plan.SetBounds(18,92,302,left.Height-363);plan.Multiline=true;plan.WordWrap=true;
+            plan.SetBounds(18,92,302,left.Height-392);plan.Multiline=true;plan.WordWrap=true;
             plan.ScrollBars=ScrollBars.Vertical;plan.Font=new Font("Consolas",9.75f);
             plan.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Bottom;
             plan.MaxLength=2000000;left.Controls.Add(plan);
-            hint.SetBounds(18,left.Height-265,304,70);hint.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
+            hint.SetBounds(18,left.Height-294,304,70);hint.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
             hint.Font=new Font(Font.FontFamily,9.25f);left.Controls.Add(hint);
-            refine.SetBounds(18,left.Height-197,304,33);
+            refine.SetBounds(18,left.Height-226,304,31);
             refine.Text="Extra refinement at supports";
             refine.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
             refine.CheckedChanged+=InvalidateModel;
             left.Controls.Add(refine);
+            local.SetBounds(18,left.Height-195,304,30);
+            local.Text="Local grading at isolated supports";
+            local.Anchor=refine.Anchor;
+            local.CheckedChanged+=delegate
+            {
+                if(local.Checked)refine.Checked=true;
+                refine.Enabled=!local.Checked && mode!="demo";
+                InvalidateModel(null,null);
+            };
+            left.Controls.Add(local);
             var target=Caption(left,"Target spacing (m)",18,left.Height-155,175,29);
             target.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
             step.SetBounds(202,left.Height-153,118,30);step.Text="0.60";step.Anchor=target.Anchor;left.Controls.Add(step);
@@ -191,7 +216,7 @@ namespace SmartMesher
         }
         internal void UseLevels()
         {
-            mode="demo";file=null;source.Text="Three levels  /  LIRA TXT example";
+            mode="demo";file=null;local.Checked=false;source.Text="Three levels  /  LIRA TXT example";
             plan.ReadOnly=true;
             Build(null,null);
         }
@@ -227,7 +252,7 @@ namespace SmartMesher
         }
         void UsePlan(string text,string label)
         {
-            refine.Enabled=true;mode="plan";file=null;plan.ReadOnly=false;source.Text=label;plan.Text=text;
+            refine.Enabled=!local.Checked;local.Enabled=true;mode="plan";file=null;plan.ReadOnly=false;source.Text=label;plan.Text=text;
             hint.Text="Edit the plan in metres. Walls and columns guide the mesh only. Add physical supports and loads in your solver.";
             Build(null,null);
         }
@@ -243,7 +268,7 @@ namespace SmartMesher
                         Plan.Check(new FileInfo(dlg.FileName).Length<=2000000,"The editor accepts up to 2 MB.");
                         UsePlan(File.ReadAllText(dlg.FileName),Path.GetFileName(dlg.FileName));return;
                     }
-                    mode=dlg.FilterIndex==2?"scad":"lira";file=dlg.FileName;
+                    local.Checked=false;mode=dlg.FilterIndex==2?"scad":"lira";file=dlg.FileName;
                     source.Text=mode.ToUpperInvariant()+"  /  "+Path.GetFileName(file);
                     plan.ReadOnly=true;plan.Text=file;
                     hint.Text="Read slab levels and attached walls and bars from the selected TXT archive.";
@@ -263,20 +288,23 @@ namespace SmartMesher
                 Plan p;
                 if(mode=="demo")
                 {
-                    using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("levels.lira.txt"))
+                    using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("beams.lira.txt"))
                     using(var reader=new BinaryReader(stream))
                         p=Plan.Import(ScadLira.Reader.ReadBytes(reader.ReadBytes((int)stream.Length),ScadLira.Dialect.Lira));
                 }
                 else p=mode=="plan"?Plan.Parse(plan.Text):Plan.Load(file,mode);
-                refine.Enabled=p.Floors.Count==1;
+                local.Enabled=!p.Members.Stacked;
+                if(!local.Enabled)local.Checked=false;
+                refine.Enabled=p.Floors.Count==1 && !p.Members.Stacked && !local.Checked;
+                refine.Text=p.Members.Stacked?"Nested subdivision of existing rows":"Extra refinement at supports";
                 if(!refine.Enabled)refine.Checked=true;
-                var g=Grid.Build(p,ScadLira.Numbers.D(step.Text.Trim()),refine.Checked);
+                var g=Grid.Build(p,ScadLira.Numbers.D(step.Text.Trim()),refine.Checked,local.Checked);
                 if(mode!="plan")
                 {
-                    hint.Text="Select an elevation for a plan. Green lines mark wall joints in 3D. Check contacts and loads after export.";
-                    plan.Text=(file==null?"levels.lira.txt":Path.GetFileName(file))+"\r\n\r\n"+
-                        string.Format("{0} slab levels   /   {1} plates\r\n{2} vertical bars   /   {3} walls\r\n{4} cases   /   {5} loads\r\n\r\n",
-                        g.Floors.Count,p.Floors.Sum(f=>f.Tiles.Count),p.Members.Columns,p.Members.Walls,g.Result.Cases.Count,g.Result.Loads.Count)+
+                    hint.Text="Select an elevation for a plan. Green lines mark wall joints. Brown lines show beams. Check loads after export.";
+                    plan.Text=(file==null?"beams.lira.txt":Path.GetFileName(file))+"\r\n\r\n"+
+                        string.Format("{0} slab levels   /   {1} plates\r\n{2} columns   /   {3} wall panels\r\n{6} beams\r\n{4} cases   /   {5} loads\r\n\r\n",
+                        g.Floors.Count,p.Floors.Sum(f=>f.Tiles.Count),p.Members.Columns,p.Members.Walls,g.Result.Cases.Count,g.Result.Loads.Count,p.Members.Beams)+
                         "    Z (m)    Quads     Area (m²)\r\n"+
                         string.Join("\r\n",g.Floors.Select(f=>string.Format("{0,9:0.###}{1,9}{2,12:0.###}",f.Input.Z,f.Cells.Count,f.Area)))+
                         "\r\n\r\n"+string.Join("\r\n",p.Original.Notes);
@@ -288,6 +316,8 @@ namespace SmartMesher
                 toggle.Visible=p.Members.Contacts.Count>0;
                 levels.Visible=g.Floors.Count>1;
                 levels.SelectedIndex=g.Floors.Count>1?0:1;
+                if(g.Split>0)status.Text="Nested subdivision   /   "+g.Split+" divisions per source edge   /   Check contacts.csv";
+                if(g.LocalMode)status.Text="Local grading   /   "+g.Floors.Sum(f=>f.Applied)+" of "+g.Floors.Sum(f=>f.Patches.Count)+" zones adjusted   /   See patches.csv for skipped zones";
             }
             catch(Exception ex){summary.Text="Check input";Error(ex);}
             finally{UseWaitCursor=false;}
