@@ -13,6 +13,7 @@
 !examples/plate.scad.txt
 !examples/frame.lira.txt
 !tools/smart-mesher/junction.lira.txt
+!tools/smart-mesher/levels.lira.txt
 *.zip
 !downloads/ScadLira-windows-x64.zip
 !downloads/SmartMesher-windows-x64.zip
