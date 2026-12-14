@@ -9,7 +9,7 @@ Each tool has its own scope and delivery status. **Available** means a downloada
 | Tool | Delivered | Next improvement |
 | --- | --- | --- |
 | [Model Converter](tools/converter/) | Static text exchange and load auditing | Validate with live SCAD exports and expand supported records |
-| [Smart Mesher](tools/smart-mesher/) | Orthogonal slabs, openings, wall and column guides, TXT refinement and balance | Extend boundary handling, improve local transitions and compare successive refinements |
+| [Smart Mesher 0.2](tools/smart-mesher/) | Faceted outlines, common wall and slab grids, column detection, 3D connection view and load balance | Support additional floor levels and wall tiers, extend oblique boundaries and compare successive refinements |
 
 ## Planned · Model quality
 

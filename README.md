@@ -7,8 +7,8 @@ Choose the job you need to do. Each application runs independently, includes a c
 | **01　[Model Converter](tools/converter/)** | **02　[Smart Mesher](tools/smart-mesher/)** |
 | :--- | :--- |
 | [![Model Converter for SCAD and LIRA](tools/converter/desktop.png)](tools/converter/) | [![Smart Mesher with support and perimeter zones](tools/smart-mesher/desktop.png)](tools/smart-mesher/) |
-| **Available · Preview 0.1.0** | **Available · Preview 0.1.0** |
-| Exchange linear static TXT models between SCAD Office and LIRA-SAPR. Compare applications, forces and moments by case. | Generate all-quad slab grids from a plan or refine a supported TXT plate model. Inspect perimeter and support cells, then check load balance. |
+| **Available · Preview 0.1.0** | **Available · Preview 0.2.0** |
+| Exchange linear static TXT models between SCAD Office and LIRA-SAPR. Compare applications, forces and moments by case. | Mesh slabs with angled edges or refine a supported TXT floor. Inspect detected wall and column connections in 3D and verify load balance. |
 | **[Download Converter for Windows](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip)** · [Guide](tools/converter/) | **[Download Smart Mesher for Windows](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip)** · [Guide](tools/smart-mesher/) |
 
 ### Get started
