@@ -28,7 +28,11 @@ namespace ScadLira
             Numbers.Require(info.Extension.Equals(".txt", StringComparison.OrdinalIgnoreCase),
                 "Export a text archive (.txt) in the source application first. Native binary files cannot be read as text.");
             Numbers.Require(info.Length > 0 && info.Length <= 128*1024*1024, "Expected a non-empty TXT file up to 128 MiB.");
-            var b = File.ReadAllBytes(path);
+            return ReadBytes(File.ReadAllBytes(path), dialect);
+        }
+
+        internal static Model ReadBytes(byte[] b, Dialect dialect)
+        {
             Numbers.Require(!b.Contains((byte)0), "Binary or UTF-16 input. Use a UTF-8 or Windows-1251 text archive.");
             string s;
             try { s = new UTF8Encoding(false,true).GetString(b); }
