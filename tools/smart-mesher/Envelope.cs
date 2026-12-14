@@ -4,12 +4,18 @@ using System.Linq;
 
 namespace SmartMesher
 {
+    internal abstract class Boundary
+    {
+        public double Area,Length,Bottom,Top;
+        public abstract double Map(double x,double y);
+        public abstract void Factors(double x0,double x1,double y0,double y1,out double min,out double max,out double stretch);
+    }
+
     // One lower and one upper polyline. Shared U stations keep breakpoints exact.
-    internal sealed class Envelope
+    internal sealed class Envelope : Boundary
     {
         readonly double[] u,low,high;
         readonly double bottom,top;
-        public readonly double Area,Length;
         public double A,B;
         public double MinScale=1,MaxSlope;
         public Envelope(double[] points)
@@ -31,7 +37,7 @@ namespace SmartMesher
             u=a.Concat(b).Select(v=>v[0]).Distinct().OrderBy(v=>v).ToArray();
             low=u.Select(x=>Interpolate(a,x)).ToArray();
             high=u.Select(x=>Interpolate(b,x)).ToArray();
-            bottom=low.Min();top=high.Max();
+            Bottom=bottom=low.Min();Top=top=high.Max();
             Plan.Check(low.Max()<high.Min(),"Outline requires a continuous interior band between the two chains.");
             Length=high[0]-low[0]+high.Last()-low.Last();
             for(int i=1;i<u.Length;i++)
@@ -89,13 +95,20 @@ namespace SmartMesher
                 for(int j=0;j<i;j++)
                     Plan.Check(!p.Openings[i].Intersects(p.Openings[j]),"Outline openings must be separated.");
         }
-        public double Map(double x,double y)
+        public override double Map(double x,double y)
         {
             if(y<A && A>bottom) return y+(At(x,low)-bottom)*(A-y)/(A-bottom);
             if(y>B && B<top) return y+(At(x,high)-top)*(y-B)/(top-B);
             return y;
         }
-        public double Compression(double x,double y)
+        public override void Factors(double x0,double x1,double y0,double y1,out double min,out double max,out double stretch)
+        {
+            double mid=(y0+y1)*.5;
+            min=Math.Min(Compression(x0,mid),Compression(x1,mid));
+            max=1;
+            stretch=mid<A || mid>B?Math.Sqrt(1+MaxSlope*MaxSlope):1;
+        }
+        double Compression(double x,double y)
         {
             if(y<A && A>bottom)return (A-At(x,low))/(A-bottom);
             if(y>B && B<top)return (At(x,high)-B)/(top-B);

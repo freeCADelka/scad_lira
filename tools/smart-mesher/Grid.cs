@@ -47,12 +47,19 @@ namespace SmartMesher
     {
         public readonly Plan Input;
         public readonly Structure Members=new Structure();
-        public readonly Model Result=new Model();
+        public readonly Model Result;
+        public readonly List<Grid> Floors=new List<Grid>();
+        public IEnumerable<Cell> AllCells {get{return Floors.SelectMany(f=>f.Cells);}}
+        public readonly bool Refine;
+        public readonly List<Structure.Contact> ColumnsAtLevel=new List<Structure.Contact>();
         public readonly List<Cell> Cells=new List<Cell>();
         public double Area, Rim, Step;
         public readonly List<string> Balance=new List<string>();
+        public readonly List<string> LevelBalance=new List<string>();
         public int Nx,Ny;
         public double[] Us,Vs;
+        public double ViewBottom {get{return Input.Outline==null?Vs[0]:Input.Outline.Bottom;}}
+        public double ViewTop {get{return Input.Outline==null?Vs.Last():Input.Outline.Top;}}
         public Cell[,] Map;
         const int Limit=120000;
         int[,] domain;
@@ -61,20 +68,59 @@ namespace SmartMesher
         int[] nx,ny;
         Dictionary<double,int> ix,iy;
 
-        Grid(Plan p,double h)
+        Grid(Plan p,double h,bool refine,Model model)
         {
-            Input=p;Step=h;
+            Input=p;Step=h;Refine=refine;Result=model;
+            Floors.Add(this);
             Members.Contacts.AddRange(p.Members.Contacts.Select(c=>c.Copy()));
         }
-        public static Grid Build(Plan p,double h)
+        public static Grid Build(Plan p,double h,bool refine=false)
         {
             Plan.Check(h>=.005 && h<=100,"Maximum step must be between 0.005 and 100 m.");
-            var g=new Grid(p,h);
-            g.Domain();
-            g.Size();
-            g.Generate();
+            var g=new Grid(p,h,refine || p.Floors.Count>1,new Model());
+            foreach(var f in p.Floors.Skip(1)) g.Floors.Add(new Grid(f,h,g.Refine,g.Result));
+
+            // All levels contribute constraints before any new node is numbered.
+            var guides=p.Floors.SelectMany(f=>f.Guides).ToArray();
+            var u=new SortedSet<double>(p.Floors.SelectMany(f=>f.U));
+            var v=new SortedSet<double>(p.Floors.SelectMany(f=>f.V));
+            g.x=g.Bands(u,guides.SelectMany(b=>new[]{b.L,b.R}));
+            g.y=g.Bands(v,guides.SelectMany(b=>new[]{b.B,b.T}));
+            Budget((long)(g.x.Length-1)*g.Floors.Count,g.y.Length-1);
+            g.nx=Counts(g.x,h);g.ny=Counts(g.y,h);
+            g.CheckBudget();
+            foreach(var f in g.Floors)
+            {
+                f.ColumnsAtLevel.AddRange(g.Members.Contacts.Where(c=>!c.IsWall &&
+                    (c.BaseZ==f.Input.Z || (c.Both && c.Z==f.Input.Z))).GroupBy(c=>c.Start).Select(group=>group.First()));
+                f.x=g.x;f.y=g.y;f.nx=g.nx;f.ny=g.ny;
+                f.Domain();
+                f.MarkStrips();
+            }
+            // One fixed point for all floors avoids hanging nodes at wall heads.
+            for(int pass=0;;pass++)
+            {
+                bool changed=Smooth(g.x,g.nx)|Smooth(g.y,g.ny);
+                foreach(var f in g.Floors)changed|=f.Size();
+                g.CheckBudget();
+                if(!changed)break;
+                Plan.Check(pass<48,"Spacing did not stabilize. Review the locked grid lines.");
+            }
+            var m=p.Original;
+            g.Result.Title=m.Title;g.Result.Scheme=5;
+            g.Result.Notes.AddRange(m.Notes);
+            foreach(var prop in m.Properties)g.Result.Properties.Add(prop.Key,prop.Value);
+            foreach(var c in m.Cases)g.Result.Cases.Add(c.Key,c.Value);
+            g.Result.Nodes.AddRange(m.Nodes);
+            foreach(var f in g.Floors)f.Generate();
             g.Transfer();
             return g;
+        }
+        void CheckBudget()
+        {
+            long rows=ny.Sum(v=>(long)v),cols=nx.Sum(v=>(long)v);
+            Plan.Check(rows<=Limit && cols<=Limit,"Grid exceeds 120,000 candidate cells.");
+            Budget(rows*Floors.Count,cols);
         }
         static Dictionary<double,int> Index(double[] a)
         {
@@ -99,6 +145,22 @@ namespace SmartMesher
             {
                 double l=a[i-1],r=a[i];
                 bool left=marks.Contains(l),right=marks.Contains(r);
+                if(Refine && (left || right))
+                {
+                    // Two graded rows beside a contact, with enough space left for
+                    // the span or for the matching band on the opposite side.
+                    int digits=Input.Recipe==null?5:8;
+                    double gap=(r-l)/Step;
+                    bool pair=left && right;
+                    int bands=gap>=(pair?2.75:1.75)?2:gap>=(pair?1.50:1.0)?1:0;
+                    for(int k=0;k<bands;k++)
+                    {
+                        double offset=(k==0?.45:1.05)*Step;
+                        if(left)result.Add(Math.Round(l+offset,digits));
+                        if(right)result.Add(Math.Round(r-offset,digits));
+                    }
+                    continue;
+                }
                 double d=.55*Step;
                 if(r-l >= (left && right ? 3 : 2)*d)
                 {
@@ -110,9 +172,6 @@ namespace SmartMesher
         }
         void Domain()
         {
-            x=Bands(Input.U,Input.Guides.SelectMany(b=>new[]{b.L,b.R}));
-            y=Bands(Input.V,Input.Guides.SelectMany(b=>new[]{b.B,b.T}));
-            Budget(x.Length-1,y.Length-1);
             ix=Index(x);iy=Index(y);
             domain=new int[x.Length-1,y.Length-1];
             near=new bool[x.Length-1,y.Length-1];
@@ -185,7 +244,9 @@ namespace SmartMesher
         static double Width(double[] a,int i,int[] n){return (a[i+1]-a[i])/n[i];}
         static bool Tighten(double[] a,int i,int[] n,double cap)
         {
-            int need=(int)Math.Ceiling((a[i+1]-a[i])/cap-1e-9);
+            double required=Math.Ceiling((a[i+1]-a[i])/cap-1e-9);
+            Plan.Check(required<=Limit && required>=0,"Grid exceeds 120,000 candidate cells. Review transition space and guide spacing.");
+            int need=(int)required;
             if(need<=n[i])return false;
             n[i]=need;return true;
         }
@@ -199,20 +260,19 @@ namespace SmartMesher
             }
             return changed;
         }
-        void Size()
+        bool[,] critical;
+        void MarkStrips()
         {
-            nx=Counts(x,Step);ny=Counts(y,Step);
-            Budget(nx.Sum(v=>(long)v),ny.Sum(v=>(long)v));
-            var critical=new bool[nx.Length,ny.Length];
+            critical=new bool[nx.Length,ny.Length];
             foreach(var b in Input.Guides)
                 for(int i=Math.Max(0,ix[b.L]-1);i<=Math.Min(nx.Length-1,ix[b.R]);i++)
                     for(int j=Math.Max(0,iy[b.B]-1);j<=Math.Min(ny.Length-1,iy[b.T]);j++)
                     {
                         near[i,j]=true;
-                        if(i>=ix[b.L] && i<ix[b.R] && j>=iy[b.B] && j<iy[b.T])
+                        if(Refine || (i>=ix[b.L] && i<ix[b.R] && j>=iy[b.B] && j<iy[b.T]))
                         {
-                            Tighten(x,i,nx,.55*Step);
-                            Tighten(y,j,ny,.55*Step);
+                            Tighten(x,i,nx,(Refine?.50:.55)*Step);
+                            Tighten(y,j,ny,(Refine?.50:.55)*Step);
                         }
                     }
             for(int i=0;i<nx.Length;i++)
@@ -224,30 +284,27 @@ namespace SmartMesher
                     if(u)Tighten(y,j,ny,.8*Step);
                     if(v)Tighten(x,i,nx,.8*Step);
                 }
-            for(int pass=0;pass<24;pass++)
-            {
-                bool changed=Smooth(x,nx)|Smooth(y,ny);
-                for(int i=0;i<nx.Length;i++)
-                    for(int j=0;j<ny.Length;j++)
+        }
+        bool Size()
+        {
+            bool changed=false;
+            for(int i=0;i<nx.Length;i++)
+                for(int j=0;j<ny.Length;j++)
+                {
+                    if(domain[i,j]==0) continue;
+                    double cap=critical[i,j]?(Refine?1.55:1.7):(Refine?2.0:2.3);
+                    double scale=1,max=1,stretch=1;
+                    var env=Input.Outline;
+                    if(env!=null)
                     {
-                        if(domain[i,j]==0) continue;
-                        double cap=critical[i,j]?1.7:2.3;
-                        double scale=1,stretch=1;
-                        var env=Input.Outline;
-                        if(env!=null)
-                        {
-                            double ym=(y[j]+y[j+1])*.5;
-                            scale=Math.Min(env.Compression(x[i],ym),env.Compression(x[i+1],ym));
-                            if(ym<env.A || ym>env.B)stretch=Math.Sqrt(1+env.MaxSlope*env.MaxSlope);
-                            changed|=Tighten(x,i,nx,Step/stretch);
-                        }
-                        changed|=Tighten(x,i,nx,cap*Width(y,j,ny)*scale/stretch);
-                        changed|=Tighten(y,j,ny,cap*Width(x,i,nx));
+                        env.Factors(x[i],x[i+1],y[j],y[j+1],out scale,out max,out stretch);
+                        changed|=Tighten(y,j,ny,Step/max);
+                        changed|=Tighten(x,i,nx,Step/stretch);
                     }
-                Budget(nx.Sum(v=>(long)v),ny.Sum(v=>(long)v));
-                if(!changed)return;
-            }
-            throw new InvalidDataException("Spacing did not stabilize. Review the locked grid lines.");
+                    changed|=Tighten(x,i,nx,cap*Width(y,j,ny)*scale/stretch);
+                    changed|=Tighten(y,j,ny,cap*Width(x,i,nx)/max);
+                }
+            return changed;
         }
         double[] Expand(double[] a,int[] n,out int[] strip)
         {
@@ -280,21 +337,17 @@ namespace SmartMesher
         void Generate()
         {
             var m=Input.Original;
-            Result.Title=m.Title;Result.Scheme=5;
-            Result.Notes.AddRange(m.Notes);
-            foreach(var p in m.Properties) Result.Properties.Add(p.Key,p.Value);
-            foreach(var c in m.Cases) Result.Cases.Add(c.Key,c.Value);
             int[] si,sj;
             Us=Expand(x,nx,out si);Vs=Expand(y,ny,out sj);
             Nx=si.Length;Ny=sj.Length;
             Map=new Cell[Nx,Ny];ids=new int[Nx+1,Ny+1];
             // Retain original nodal IDs including every point restraint and force target.
-            foreach(var n in m.Nodes)
+            foreach(int id in Input.SlabNodes)
             {
-                if(n[2]!=Input.Z){Result.Nodes.Add(n);continue;}
+                var n=m.Nodes[id-1];
                 int i=Array.BinarySearch(Us,Plan.Key(n[0])), j=Array.BinarySearch(Vs,Plan.Key(n[1]));
                 Plan.Check(i>=0 && j>=0 && ids[i,j]==0,"Coincident or unaligned source nodes. Resolve joints explicitly.");
-                Result.Nodes.Add(n);ids[i,j]=Result.Nodes.Count;
+                ids[i,j]=id;
             }
             for(int j=0;j<Ny;j++)
                 for(int i=0;i<Nx;i++)
@@ -304,7 +357,7 @@ namespace SmartMesher
                     var t=Input.Tiles[tile-1];
                     var b=new Box(Us[i],Vs[j],Us[i+1],Vs[j+1],t.Parent);
                     Plan.Check(b.Area>0 && b.R>b.L && b.T>b.B,"Grid precision collapse.");
-                    var cell=new Cell{Shape=b,Id=Cells.Count+1};
+                    var cell=new Cell{Shape=b,Id=Result.Elements.Count+1};
                     cell.Measure(Input);
                     if(near[u,v]) cell.Support=Input.Guides.Any(g=>g.Intersects(b));
                     int prop=t.Parent==0?1:m.Elements[t.Parent-1].Property;
@@ -329,6 +382,8 @@ namespace SmartMesher
             Plan.Check(Numbers.Near(Area,gross-Input.Openings.Sum(b=>b.Area)),"Area conservation failed.");
             if(Input.Outline!=null)
                 Plan.Check(Numbers.Near(Rim,Input.Outline.Length+Input.Openings.Sum(o=>2*((o.R-o.L)+(o.T-o.B)))),"Perimeter conservation failed.");
+            if(Refine)Plan.Check(Cells.Where(c=>c.Support).All(c=>c.MinAngle>=89.99999),
+                "A support contact is outside the straight band. Increase clearance before refining.");
             Plan.Check(Cells.All(c=>c.MinAngle>=60-1e-7 && c.Ratio<=2.5+1e-8),"Angle or edge ratio outside mesh limits.");
             Plan.Check(!Cells.Any(c=>c.Ratio>1.8+1e-8 && (c.Support||c.Border)),"Critical aspect limit exceeded.");
         }
@@ -360,7 +415,10 @@ namespace SmartMesher
             Members.Append(this);
             foreach(var s in m.Supports) Result.Supports.Add(s.Key,s.Value);
             Result.Elements.AddRange(m.Elements.Where(e=>e.Type==51));
-            var children=Cells.ToLookup(c=>c.Shape.Parent);
+            var children=AllCells.ToLookup(c=>c.Shape.Parent);
+            foreach(var group in children.Where(set=>set.Key!=0))
+                Plan.Check(Numbers.Near(group.Sum(c=>c.Area),Geometry.Measure(m,m.Elements[group.Key-1])[0]),
+                    "Plate "+group.Key+" changed area during subdivision.");
             foreach(var l in m.Loads)
             {
                 if(l.Kind==0) Result.Loads.Add(l);
@@ -379,6 +437,7 @@ namespace SmartMesher
                 }
             }
             Result.Validate();
+            VerifyLevelLoads();
             var before=m.Loads.ToLookup(l=>l.Case);
             var after=Result.Loads.ToLookup(l=>l.Case);
             foreach(int id in m.Cases.Keys)
@@ -389,10 +448,45 @@ namespace SmartMesher
                 Balance.Add(id+",refined,"+after[id].Count()+","+string.Join(",",b.Select(Numbers.F)));
             }
         }
+        // Opposite errors on different floors could cancel in a whole-building total.
+        // Attribute a distributed action to its actual elevation interval, not its centroid.
+        static Tuple<int,double,double> Band(Model model,Load l)
+        {
+            if(l.Kind==0)
+            {
+                double z=model.Nodes[l.Target-1][2];
+                return Tuple.Create(l.Case,z,z);
+            }
+            var zz=model.Elements[l.Target-1].Nodes.Select(id=>model.Nodes[id-1][2]);
+            return Tuple.Create(l.Case,zz.Min(),zz.Max());
+        }
+        void VerifyLevelLoads()
+        {
+            var m=Input.Original;
+            var owners=new Dictionary<int,int>();
+            foreach(var pair in Members.Children)
+                foreach(int child in pair.Value)owners.Add(child,pair.Key);
+            var before=m.Loads.ToLookup(l=>Band(m,l));
+            var after=Result.Loads.ToLookup(l=>{
+                int owner;
+                if(l.Kind==0 || !owners.TryGetValue(l.Target,out owner))return Band(Result,l);
+                return Band(m,new Load{Case=l.Case,Kind=l.Kind,Target=owner});
+            });
+            foreach(var key in before.Select(s=>s.Key).Union(after.Select(s=>s.Key))
+                .OrderBy(k=>k.Item1).ThenBy(k=>k.Item2).ThenBy(k=>k.Item3))
+            {
+                var a=Sum(m,before[key]);var b=Sum(Result,after[key]);
+                string tag=key.Item1+","+Numbers.F(key.Item2)+","+Numbers.F(key.Item3);
+                Plan.Check(a.Zip(b,Numbers.Near).All(equal=>equal),"Force or moment imbalance on level or tier "+tag);
+                LevelBalance.Add(tag+",source,"+before[key].Count()+","+string.Join(",",a.Select(Numbers.F)));
+                LevelBalance.Add(tag+",refined,"+after[key].Count()+","+string.Join(",",b.Select(Numbers.F)));
+            }
+        }
         public string Summary()
         {
             return string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "{0} slab quads   |   {1} nodes   |   {2:0.###} m²   |   max ratio {3:0.00}",Cells.Count,Result.Nodes.Count,Area,Cells.Max(c=>c.Ratio));
+                "{0} slab quads   |   {1} nodes   |   {2:0.###} m²   |   max ratio {3:0.00}",
+                Floors.Sum(f=>f.Cells.Count),Result.Nodes.Count,Floors.Sum(f=>f.Area),AllCells.Max(c=>c.Ratio));
         }
     }
 }

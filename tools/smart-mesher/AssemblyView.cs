@@ -35,7 +35,7 @@ namespace SmartMesher
                         ctx.FillPolygon(wall,poly);
                         ctx.DrawPolygon(line,poly);
                     }
-                foreach(var c in g.Cells)
+                foreach(var c in g.AllCells)
                 {
                     var n=model.Elements[c.Id-1].Nodes;
                     var poly=new[]{pts[n[0]-1],pts[n[1]-1],pts[n[3]-1],pts[n[2]-1]};
@@ -46,10 +46,24 @@ namespace SmartMesher
                 foreach(var c in g.Members.Contacts)
                 {
                     var a=pts[c.Start-1];
-                    if(c.IsWall)ctx.DrawLine(edge,a,pts[c.End-1]);
+                    if(c.IsWall)
+                    {
+                        ctx.DrawLine(edge,a,pts[c.End-1]);
+                        if(c.Both)
+                        {
+                            var trace=g.Input.Original.Elements[c.Parent-1].Nodes.Where(id=>model.Nodes[id-1][2]==c.Z).ToArray();
+                            ctx.DrawLine(edge,pts[trace[0]-1],pts[trace[1]-1]);
+                        }
+                    }
                     else
                     {
-                        ctx.DrawLine(column,a,pts[c.Other-1]);
+                        var b=pts[c.Other-1];
+                        ctx.DrawLine(column,a,b);
+                        if(c.Both)
+                        {
+                            ctx.FillEllipse(outline,b.X-6,b.Y-6,12,12);
+                            ctx.DrawEllipse(Pens.White,b.X-4,b.Y-4,8,8);
+                        }
                         ctx.FillEllipse(outline,a.X-6,a.Y-6,12,12);
                         ctx.DrawEllipse(Pens.White,a.X-4,a.Y-4,8,8);
                     }
@@ -67,7 +81,7 @@ namespace SmartMesher
             using(var ink=new SolidBrush(Output.Ink))
             {
                 ctx.Clear(Color.White);
-                ctx.DrawString("Smart Mesher   /   Slab connections",title,ink,40,26);
+                ctx.DrawString("Smart Mesher   /   Slab connections   /   "+g.Floors.Count+" level(s)",title,ink,40,26);
                 ctx.DrawString(g.Summary()+"    /    "+g.Input.Members.Columns+" vertical bars    /    "+g.Input.Members.Walls+" wall panels",body,ink,44,86);
                 Draw(ctx,g,new Rectangle(65,150,1270,665));
                 ctx.DrawString("Transparent view    /    Blue: slab     •     Green: walls and contact cells     •     Dark: column axes and joints",body,ink,44,860);

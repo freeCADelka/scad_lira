@@ -26,10 +26,13 @@ namespace SmartMesher
     {
         public readonly List<Box> Tiles=new List<Box>(), Openings=new List<Box>(), Guides=new List<Box>();
         public readonly SortedSet<double> U=new SortedSet<double>(), V=new SortedSet<double>();
+        public readonly List<Plan> Floors=new List<Plan>();
+        public readonly HashSet<int> SlabNodes=new HashSet<int>();
+        public Plan(){Floors.Add(this);}
         public Model Original;
         public double X,Y,Z,Angle;
         public string Recipe;
-        public Envelope Outline;
+        public Boundary Outline;
         public readonly Structure Members=new Structure();
         public double Map(double u,double v){return Outline==null?v:Outline.Map(u,v);}
 
@@ -58,6 +61,7 @@ namespace SmartMesher
         {
             var p=new Plan {Recipe=text,Original=new Model{Title="Smart Mesher",Scheme=5}};
             bool frame=false;
+            double[] polygon=null;
             int line=0;
             foreach(string raw in text.Split('\n'))
             {
@@ -68,6 +72,12 @@ namespace SmartMesher
                 {
                     string kind=row[0].ToLowerInvariant();
                     var a=row.Skip(1).Select(Numbers.D).ToArray();
+                    if(kind=="polygon")
+                    {
+                        Check(polygon==null,"Specify only one polygon.");
+                        polygon=a;
+                        continue;
+                    }
                     if(kind=="outline")
                     {
                         Check(p.Outline==null,"Specify only one outline.");
@@ -103,7 +113,8 @@ namespace SmartMesher
                 }
                 catch(InvalidDataException ex){throw new InvalidDataException("Line "+line+" | "+ex.Message);}
             }
-            if(p.Outline!=null)p.Outline.Attach(p);
+            if(polygon!=null)Polygon.Attach(p,polygon);
+            else if(p.Outline!=null)((Envelope)p.Outline).Attach(p);
             Check(p.Tiles.Count>0 && p.Original.Properties.Count==1,"At least one slab and one plate property are required.");
             return p;
         }
