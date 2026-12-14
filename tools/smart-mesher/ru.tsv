@@ -1,0 +1,264 @@
+EN → RU	RU → EN
+SCAD LIRA    /    PREVIEW  0.6	SCAD LIRA    /    ВЕРСИЯ  0.6
+Compare LIRA results…	Сравнить расчёты ЛИРА…
+Mesh series…	Серия сеток…
+Open file…	Открыть…
+Plan	План
+Three levels	Три уровня
+Local grading  /  U–V	Местное сгущение  /  U–V
+Three levels  /  LIRA TXT example	Три уровня  /  пример ЛИРА TXT
+Extra refinement at supports	Сгущение у опор
+Local grading at isolated supports	Местное сгущение у отдельных опор
+Target spacing (m)	Шаг сетки (м)
+Build mesh	Построить сетку
+Export checked files…	Экспорт сетки и проверок…
+Perimeter	Периметр
+Support	Опора
+Span	Пролёт
+Review	Проверить
+3D joints	Стыки в 3D
+Plan view	План этажа
+Wheel to zoom   /   Double-click to fit	Колесо мыши — масштаб   /   Двойной щелчок — вписать в окно
+FE {0}   /   {1}   /   {2:0.####} m²   /   min {3:0.#}°   /   ratio {4:0.00}   /   J {5:0.000}	КЭ {0}   /   {1}   /   {2:0.####} м²   /   мин. {3:0.#}°   /   стороны {4:0.00}   /   J {5:0.000}
+rim	периметр
+support	опора
+rim+support	периметр и опора
+span	пролёт
+Build the mesh to preview the current input	Постройте сетку для предварительного просмотра
+Input changed	Данные изменились
+Rebuild before exporting.	Перед экспортом постройте сетку заново.
+Check input	Проверьте исходные данные
+Edit the plan in metres. Walls and columns guide the mesh only. Add physical supports and loads in your solver.	Размеры в метрах. Стены и колонны задают линии сетки. Опоры и нагрузки добавьте в расчётной программе.
+Select an elevation for a plan. Green lines mark wall joints. Brown lines show beams. Check loads after export.	Выберите отметку для плана. Зелёные линии — стыки стен, коричневые — балки. После экспорта проверьте нагрузки.
+Z = {0:0.###} m   /   {1} quads   /   {2:0.###} m²   /   {3} support cells   /   {4} review flags	Z = {0:0.###} м   /   КЭ {1}   /   {2:0.###} м²   /   у опор {3}   /   проверить {4}
+{0} level(s)   /   Green walls   •   Dark column axes   /   Wheel to zoom	Уровней {0}   /   Зелёные — стены, тёмные — оси колонн   /   Колесо мыши — масштаб
+Nested subdivision   /   {0} divisions per source edge   /   Check contacts.csv	Делений на ребро исходного КЭ — {0}   /   Проверьте contacts.csv
+Local grading   /   {0} of {1} zones adjusted   /   See patches.csv for skipped zones	Местное сгущение   /   Обработано зон {0} из {1}   /   Пропуски указаны в patches.csv
+Choose the plan or use the file type list to select SCAD or LIRA TXT	Выберите план или укажите формат TXT в списке типов файлов
+Local plan (*.mesh)|*.mesh|SCAD archive (*.txt)|*.txt|LIRA archive (*.txt)|*.txt	План (*.mesh)|*.mesh|Архив SCAD (*.txt)|*.txt|Архив ЛИРА (*.txt)|*.txt
+Read slab levels and attached walls and bars from the selected TXT archive.	Уровни плит, стены и стержни из выбранного файла TXT.
+Nested subdivision of existing rows	Разбиение существующих рядов КЭ
+{0} slab levels   /   {1} plates\n{2} columns   /   {3} wall panels\n{6} beams\n{4} cases   /   {5} loads\n\n	Уровней {0}   /   Плит {1}\nКолонн {2}   /   Панелей стен {3}\nБалок {6}\nЗагружений {4}   /   Нагрузок {5}\n\n
+    Z (m)    Quads     Area (m²)	    Z (м)       КЭ   Площадь (м²)
+{0} slab quads   |   {1} nodes   |   {2:0.###} m²   |   max ratio {3:0.00}	КЭ плит {0}   |   Узлов {1}   |   {2:0.###} м²   |   Макс. отношение сторон {3:0.00}
+All levels   /   3D	Все уровни   /   3D
+Z = {0} m	Z = {0} м
+Name a new folder for the mesh and reports	Укажите новую папку для сетки и отчётов
+Saved mesh.lira.txt, mesh.scad.txt and checks in\n{0}\n\nRead report.md before use.	Сетка mesh.lira.txt, mesh.scad.txt и проверки сохранены в папке\n{0}\n\nПеред использованием прочтите report.md.
+Export complete	Экспорт завершён
+Language changed for this session only	Язык изменён только на время работы
+Smart Mesher   /   Compare LIRA results	Smart Mesher   /   Сравнение расчётов ЛИРА
+   Compare solved meshes	   Сравнение расчётов на разных сетках
+Show solved example	Показать пример
+Coarse to fine   /   Select refinement.txt and its solver TXT for each export of the same model.	От крупной сетки к мелкой. Выберите refinement.txt и файл расчёта TXT для каждой сетки.
+Meshes	Сеток
+     Export folder	     Папка экспорта
+LIRA solver TXT   /   Data	Файл расчёта ЛИРА TXT   /   Data
+Browse…	Обзор…
+Compare and save…	Сравнить и сохранить…
+Case	Загр.
+Kind	Объект
+Value	Величина
+Unit	Ед.
+Last |Δ|	Текущая |Δ|
+Fine peak	Максимум
+Δ / peak %	Δ / макс. %
+Node	Узел
+Prior |Δ|	Пред. |Δ|
+Trend	Разница
+Maxima use adjacent runs and can move. ID and node refer to the last pair. Percentages use the last group peak. See study.md for all steps. Smaller differences alone do not prove convergence.	Максимумы могут смещаться. ID и узел показаны для последней пары. Процент рассчитан от максимума группы на самой мелкой сетке. Этапы серии — в study.md. Уменьшение разницы ещё не доказывает сходимость.
+Select the original solver TXT	Выберите исходный файл расчёта TXT
+Select refinement.txt in the export	Выберите refinement.txt в папке экспорта
+LIRA solver (*.txt)|*.txt	Файл расчёта ЛИРА (*.txt)|*.txt
+Export settings|refinement.txt	Параметры сетки|refinement.txt
+Example   /   beams.lira.txt   /   0.60 → 0.40 → 0.25 m   /   744 values per mesh	Пример   /   beams.lira.txt   /   0,60 → 0,40 → 0,25 м   /   По 744 значения на сетку
+Previous maximum at ID {0}, node {1}	Предыдущий максимум для ID {0}, узел {1}
+Comparison saved   /   {0} groups   /   {1}	Сравнение сохранено   /   Групп {0}   /   {1}
+Name a new comparison folder	Задайте новую папку сравнения
+Comparison stopped	Сравнение остановлено
+node	узел
+column	колонна
+beam	балка
+tf·m	тс·м
+tf	тс
+mm	мм
+larger	выросла
+smaller	снизилась
+equal	та же
+Mesh series	Серия сеток
+Enter 2 to 6 spacings in metres, from coarse to fine. Separate with spaces.	Введите от 2 до 6 шагов сетки в метрах через пробел, от большего к меньшему.
+Build series…	Построить серию…
+Folder	Папка
+Step (m)	Шаг (м)
+Slab quads	КЭ плит
+Nodes	Узлы
+Max ratio	Отн. сторон
+Every mesh starts from the current input and uses the selected refinement mode.	Все сетки будут построены по одной исходной модели с выбранным режимом сгущения.
+Review the exports before solving. Stop prevents further runs and leaves any active LIRA solve running.	Перед расчётом проверьте экспорт. Остановка серии отменит следующие запуски. Текущий расчёт в ЛИРА продолжится.
+Stop series	Остановить серию
+Stopping…	Остановка…
+Solve in LIRA 2024…	Рассчитать в ЛИРА 2024…
+Stop the series before closing.	Перед закрытием остановите серию.
+Choose a new folder for the series.	Задайте новую папку для серии сеток.
+Building mesh {0}…	Построение сетки № {0}…
+Ready. Check series.csv and the report.md in each folder.	Сетки готовы. Проверьте series.csv и файл report.md в каждой папке.
+Meshes saved. Only TXT models with loads can run automatically.	Сетки сохранены. Автоматический расчёт доступен для моделей TXT с нагрузками.
+Start {0} analyses in LIRA-SAPR 2024 using new copies? Leave LIRA untouched until the series finishes. Documents will remain open.	Запустить расчёты в ЛИРА-САПР 2024 на новых копиях (всего {0})? До завершения серии не работайте в ЛИРА. Документы останутся открытыми.
+Comparing results…	Сравнение результатов…
+Solving mesh {0} of {1}…	Расчёт сетки {0} из {1}…
+View results…	Посмотреть результаты…
+Comparison saved in the comparison folder.	Сравнение сохранено в папке comparison.
+Checking inputs…	Проверка данных…
+Series stopped. Check LIRA for any active run.	Серия остановлена. Проверьте, продолжается ли текущий расчёт в ЛИРА.
+Series stopped. Check the last run before retrying.	Серия остановлена. Проверьте последний расчёт перед повторным запуском.
+Technical details	Технические сведения об ошибке
+Line {0}	Строка {0}
+Invalid or excessive numeric value	Некорректное или слишком большое число
+Unknown keyword	Неизвестная команда
+Missing result file	Отсутствует файл результатов
+Force or moment imbalance in case	Нарушен баланс сил или моментов в загружении
+Force or moment imbalance on level or tier	Нарушен баланс сил или моментов на уровне
+Solver TXT mismatch for	Расхождение с файлом расчёта TXT
+Check guide spacing.	Проверьте расстояния между линиями или уменьшите шаг.
+Maximum step must be between 0.005 and 100 m.	Шаг сетки должен быть от 0,005 до 100 м.
+Enter 2 to 6 spacings separated by spaces.	Введите от 2 до 6 шагов сетки через пробел.
+Spacings must strictly decrease.	Каждый следующий шаг должен быть меньше предыдущего.
+The smaller spacing did not increase the slab cell count.	Число КЭ плит не увеличилось. Задайте меньший шаг сетки.
+Automatic solution requires a loaded TXT model.	Для автоматического расчёта нужна модель TXT с нагрузками.
+The prepared series has changed. Build it again.	Данные серии изменились. Постройте сетки заново.
+LIRA-SAPR 2024 is not installed or registered.	ЛИРА-САПР 2024 не установлена или не зарегистрирована.
+Unexpected or modified LIRA document. No further runs were started.	В ЛИРА активен другой документ или есть несохранённые изменения. Дальнейшие расчёты остановлены.
+A solver file with this name already exists.	Файл расчёта с таким именем уже существует.
+LIRA did not start the analysis.	ЛИРА не запустила расчёт.
+The solver reported an unsuccessful analysis. Inspect the protocol.	Расчёт завершился с ошибкой. Проверьте протокол ЛИРА.
+Timed out waiting for the calculation protocol. Check LIRA.	Время ожидания протокола истекло. Проверьте состояние расчёта в ЛИРА.
+Select 2 to 6 complete runs.	Выберите от 2 до 6 полных комплектов расчётных данных.
+Use separately named solutions.	Используйте разные имена расчётных схем.
+Choose a new comparison folder.	Укажите новую папку сравнения.
+Choose a new output directory. Existing exports are protected.	Укажите новую папку. Существующие данные не перезаписываются.
+The parent directory must exist.	Родительская папка должна существовать.
+Select a 0.4 to 0.6 TXT export folder containing refinement.txt.	Выберите папку экспорта TXT версии 0.4–0.6 с файлом refinement.txt.
+Invalid refinement settings.	Некорректные параметры разбиения.
+Export file hash changed. Re-export from the original.	Экспортированные данные изменились. Повторите экспорт из исходной модели.
+Comparison requires applied loads.	Для сравнения нужны заданные нагрузки.
+Solver data changed while reading. Finish the solve and retry.	Данные изменились во время чтения. Дождитесь окончания расчёта и повторите попытку.
+Select the original solver TXT from the default LIRA-SAPR 2024 Data folder. Use a simple unique model name.	Выберите TXT решателя в штатной папке Data ЛИРА-САПР 2024. Используйте простое уникальное имя схемы.
+Missing, unsuccessful or stale LIRA-SAPR 2024 calculation protocol.	Протокол расчёта ЛИРА-САПР 2024 отсутствует, устарел или содержит ошибку.
+Use the same refinement mode for both runs.	Для всех сеток выберите один режим сгущения.
+Choose the coarse result first and a genuinely finer slab mesh second.	Начните с крупной сетки. Следующая должна иметь меньший шаг и больше КЭ плит.
+This preview compares up to 300,000 scalar values per run.	Можно сравнить до 300 000 значений для каждой сетки.
+The registered x64 LiraResAPI must be from the 2024 installation.	Нужна зарегистрированная 64-разрядная библиотека LiraResAPI версии 2024.
+No explicit unit record. Assumed m, cm for bar sections and tf.	Единицы не заданы. Приняты м, см для сечений стержней и тс.
+LIRA display and solver options in header fields 28 and 50-55 are not transferred.	Настройки отображения и решателя ЛИРА из полей 28 и 50–55 не переносятся.
+Non-structural stiffness labels omitted.	Названия жёсткостей не переносятся.
+Node and element labels omitted.	Метки узлов и элементов не переносятся.
+The editor accepts up to 2 MB.	Редактор принимает файлы до 2 МБ.
+Input exceeds 12 MiB.	Размер файла превышает 12 МиБ.
+Use coordinates within +/-1,000,000 m, up to 8 decimals.	Координаты должны быть в пределах ±1 000 000 м и содержать до 8 знаков после запятой.
+Plan feature limit exceeded.	Превышено допустимое число объектов плана.
+A slab or opening must have positive area.	Площадь плиты или проёма должна быть положительной.
+Specify only one polygon.	Задайте только один многоугольник polygon.
+Specify only one outline.	Задайте только один контур outline.
+Specify plate E nu thickness once.	Один раз задайте plate, модуль E, коэффициент Пуассона и толщину.
+Invalid plate property.	Проверьте свойства плиты.
+Expected four numeric fields.	Ожидаются четыре числа.
+Specify frame X Y Z angle once, angle within +/-360.	Один раз задайте frame X Y Z и угол в пределах ±360°.
+A wall must follow U or V and have length.	Стена должна идти вдоль U или V и иметь ненулевую длину.
+Specify column centerU centerV width depth.	Для column укажите центр U V и положительные ширину и глубину.
+At least one slab and one plate property are required.	Укажите геометрию хотя бы одной плиты и её свойства командой plate.
+Source exceeds preview limits.	В исходной модели более 10 000 элементов или 25 000 узлов.
+Local loads cannot be independently balanced in this preview.	Проверка баланса нагрузок в местных осях пока не поддерживается.
+Grid exceeds 120,000 candidate cells.	Число ячеек сетки превышает 120 000. Увеличьте шаг или проверьте расстояния между линиями.
+Use uniform nested subdivision for existing wall rows.	Для существующих рядов стен используйте равномерное разбиение.
+Overlapping slabs or duplicate plates.	Плиты пересекаются или дублируются.
+Openings must be disjoint and fully inside the slab envelope.	Проёмы должны лежать внутри плиты и не пересекаться.
+Point-only contact or pinched opening at a grid corner.	Обнаружено касание в одной точке или сужение проёма до точки.
+No slab remains after cutouts.	После вычета проёмов от плиты ничего не осталось.
+Disconnected slab regions. Mesh each region separately.	Плита состоит из несвязанных областей. Постройте их по отдельности.
+Angle or edge ratio outside mesh limits.	Угол или отношение сторон КЭ вне допустимых пределов.
+Critical aspect limit exceeded.	Превышено допустимое отношение сторон у опоры или на периметре.
+TXT refinement requires rectangular 44 plates in one XY plane per level.	На каждой отметке требуются прямоугольные пластины типа 44 в плоскости XY.
+Coincident source nodes. Check releases and joints explicitly.	Есть совпадающие узлы. Проверьте шарниры и стыки в исходной схеме.
+Expected type 10 columns or beams and rectangular type 44 wall panels.	Ожидаются балки и колонны типа 10 и прямоугольные стеновые панели типа 44.
+Disconnected levels. Each adjacent floor pair needs a shared wall or bar.	Этажи не связаны. Между соседними плитами нужна общая стена или стержень.
+A column coincides with a wall end. Model that joint explicitly.	Колонна совпадает с торцом стены. Задайте этот стык явно.
+Polygon self-intersection or point contact.	Контур пересекает или касается сам себя.
+Polygon edges must be vertical or within 30 degrees of U.	Рёбра должны идти вертикально или под углом до 30° к оси U.
+Polygon openings must be strictly internal.	Проёмы должны находиться строго внутри контура.
+Use polygon alone, without slab or outline records.	Используйте polygon без команд slab или outline.
+Use either outline or slab records in a plan.	На одном плане используйте либо outline, либо slab.
+Outline openings must be separated.	Проёмы не должны пересекаться или соприкасаться.
+Inverted or collapsed quadrilateral.	Обнаружен вырожденный или перевёрнутый четырёхугольник.
+Spacing did not stabilize. Review the locked grid lines.	Не удалось согласовать шаги. Проверьте фиксированные линии сетки.
+Too many overlapping guides.	Слишком много пересекающихся направляющих.
+A wall or column leaves the slab or crosses a cutout.	Стена или колонна выходит за пределы плиты или пересекает проём.
+Coincident or unaligned source nodes. Resolve joints explicitly.	Есть совпадающие или несогласованные узлы. Проверьте стыки в исходной модели.
+Grid precision collapse.	Недостаточная точность координат сетки.
+Area conservation failed.	После разбиения изменилась площадь плиты.
+Perimeter conservation failed.	После разбиения изменилась длина контура плиты.
+A support contact is outside the straight band. Increase clearance before refining.	Опора выходит за пределы прямого участка. Увеличьте отступ перед сгущением.
+Too many refined loads.	После разбиения получено слишком много нагрузок.
+More than 220,000 output elements.	В результате более 220 000 КЭ.
+At most 64 slab levels are supported.	Допускается до 64 уровней плит.
+Use up to eight decimal places for source XY coordinates.	Координаты X и Y должны содержать до восьми знаков после запятой.
+Orphan nodes or missing plates. No implicit connections are allowed.	Проверьте свободные узлы, отсутствующие пластины и связи между ними.
+Hanging node along a source plate edge. Check connectivity before refinement.	Висячий узел на ребре пластины. Проверьте стык до сгущения.
+Duplicate beam on a slab edge.	На ребре плиты дублируется балка.
+Duplicate wall on the same side of a slab edge.	С одной стороны ребра плиты дублируется стена.
+Expected an axis-aligned wall.	Стена должна идти вдоль координатной оси.
+Duplicate vertical bar at a slab node.	В узле плиты дублируется вертикальный стержень.
+Incomplete wall strip before the next slab.	Полоса стены обрывается до следующей плиты.
+Incompatible wall rows at a shared corner.	Ряды КЭ стен не совпадают в общем углу.
+Beam node not found in slab.	Узел балки отсутствует в плите.
+Missing beam station.	Отсутствует точка разбиения балки.
+Beam lost a shared slab edge.	Балка потеряла общее ребро с плитой.
+Beam length changed.	После разбиения изменилась длина балки.
+Missing wall end in refined slab.	После разбиения торец стены отсутствует в плите.
+Wall refinement exceeds the size or height limit.	Разбиение стены превышает ограничение по размеру или высоте.
+Wall and slab refinement lost a common edge.	После разбиения потеряно общее ребро стены и плиты.
+Missing opposite wall and slab edge.	Нет общего ребра с плитой на противоположном конце стены.
+Wall area changed.	После разбиения изменилась площадь стены.
+Polygon requires 4 to 512 ordered U V pairs.	Для polygon задайте по порядку от 4 до 512 пар U V.
+Duplicate polygon vertex. Omit the repeated closing point.	Вершина многоугольника повторяется. Уберите замыкающую точку.
+Polygon needs vertical returns and nonzero area.	Контур должен иметь вертикальные участки и ненулевую площадь.
+Merge consecutive vertical polygon edges.	Объедините смежные вертикальные рёбра многоугольника.
+A polygon run folds back without a vertical return.	Между вертикальными рёбрами направление по U должно сохраняться.
+Inclined polygon runs need separate V bands.	Наклонным участкам нужны отдельные полосы по V.
+A guide or opening crosses an inclined polygon band.	Направляющая или проём пересекает наклонный участок контура.
+Polygon runs overlap in V. Use separate bands or rotate the frame.	Участки перекрываются по V. Разнесите их или поверните оси.
+Polygon transition too short.	Переходный участок контура слишком короткий.
+Invalid polygon crossing count.	Неверное число пересечений контура.
+Outside polygon V range.	Выход за границы многоугольника по V.
+Insufficient transition space along the polygon. Increase clearance to guides.	Недостаточно места для перехода. Увеличьте отступ от направляющих.
+Outline requires 4 to 512 ordered U V pairs.	Для outline задайте по порядку от 4 до 512 пар U V.
+Outline must follow increasing U, a vertical end and decreasing U.	Сначала задайте точки по возрастанию U, затем вертикальный торец и точки по убыванию U.
+Outline needs vertical left and right ends. Omit the closing point.	Задайте вертикальные торцы справа и слева. Не повторяйте начальную точку.
+Outline requires a continuous interior band between the two chains.	Между сторонами контура нужна непрерывная внутренняя полоса.
+Outline slope exceeds 30 degrees. Change the frame or split the plan.	Наклон контура превышает 30°. Поверните оси или разделите план.
+Outside outline extent.	Выход за границу контура.
+Feature outside the outline.	Объект вне контура.
+All guide and opening elevations must fit inside the straight interior band.	Направляющие и проёмы должны находиться в прямой внутренней полосе.
+Outline leaves too little transition space near a protected feature.	У закреплённого участка слишком мало места для перехода сетки.
+Outline openings must be internal.	Проёмы должны находиться внутри контура.
+Local grading changed the slab area.	После местного сгущения изменилась площадь плиты.
+Unexpected RES case count.	Число загружений в результатах не совпадает с моделью.
+Unexpected RES case ID.	Номер загружения в результатах не совпадает с моделью.
+Cannot locate a matching bar end.	Не удалось сопоставить концы стержня.
+Missing, non-finite or subnormal RES value. Check the selection in LIRA.	Значение отсутствует или некорректно. Проверьте выбранные результаты в ЛИРА.
+Different result selection sizes.	Количество сравниваемых значений не совпадает.
+Missing, repeated or mismatched result location.	Точка сравнения пропущена, дублируется или не совпадает.
+Study groups differ.	Группы значений в расчётах не совпадают.
+Incomplete study history.	В серии пропущен этап сравнения.
+Plate {0} must lie in one XY plane with local axes +X, +Y.	Пластина {0} должна лежать в плоскости XY с осями +X, +Y.
+Beam {0} must span a single shared source slab edge.	Балка {0} должна совпадать с одним ребром исходной плиты.
+Expected vertical member {0} with two level ends.	У вертикального элемента {0} должны быть две отметки торцов.
+Vertical member {0} is too short.	Вертикальный элемент {0} слишком короткий.
+Member {0} skips a slab level. Split at every floor.	Элемент {0} проходит сквозь плиту. Разделите его на каждом этаже.
+Column {0} must share node IDs with a slab.	Колонна {0} должна иметь общие узлы с плитой.
+Member {0} has a missing slab joint. Resolve source connectivity.	Элемент {0} не соединён с плитой. Проверьте исходные узлы.
+Member {0} is inclined or skewed.	Элемент {0} наклонён или перекошен.
+Wall {0} must share an entire source edge with the slab.	Стена {0} должна совпадать с полным ребром исходной плиты.
+Detached wall row at element {0}.	Несвязанный ряд стены у элемента {0}.
+Gap or overlap in a wall strip at element {0}.	Разрыв или наложение рядов стены у элемента {0}.
+Wall {0} exceeds the edge ratio limit. Review step and contact spacing.	У стены {0} превышено отношение сторон КЭ. Проверьте шаг и разбиение стыков.
+Plate {0} changed area during subdivision.	После разбиения изменилась площадь пластины {0}.

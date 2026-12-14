@@ -13,6 +13,7 @@ namespace SmartMesher
     // One static result set. Regenerate the mesh before asking RES for any IDs.
     internal sealed class SolvedMesh
     {
+        internal const string Success="\u0420\u0430\u0441\u0447\u0435\u0442 \u0443\u0441\u043f\u0435\u0448\u043d\u043e \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d";
         public Grid Grid;
         public string Name,PathName,Protocol,InputHash;
         public string[] Warnings;
@@ -31,15 +32,15 @@ namespace SmartMesher
             string source=Path.Combine(dir,"original.lira.txt");
             Writer.Save(g.Input.Original,Dialect.Lira,source);
             File.WriteAllLines(Path.Combine(dir,"refinement.txt"),new[]{
-                "Smart Mesher 0.5",Numbers.F(g.Step),g.LocalMode?"local":g.Refine?"refine":"standard",
+                "Smart Mesher 0.6",Numbers.F(g.Step),g.LocalMode?"local":g.Refine?"refine":"standard",
                 Digest(source),Digest(Path.Combine(dir,"mesh.lira.txt"))});
         }
         internal static Grid Rebuild(string dir)
         {
             var settings=Path.Combine(dir,"refinement.txt");
-            Plan.Check(File.Exists(settings) && new FileInfo(settings).Length<500,"Select a 0.4 or 0.5 TXT export folder containing refinement.txt.");
+            Plan.Check(File.Exists(settings) && new FileInfo(settings).Length<500,"Select a 0.4 to 0.6 TXT export folder containing refinement.txt.");
             var lines=File.ReadAllLines(settings);
-            Plan.Check(lines.Length==5 && (lines[0]=="Smart Mesher 0.4" || lines[0]=="Smart Mesher 0.5") && new[]{"local","refine","standard"}.Contains(lines[2]),"Invalid refinement settings.");
+            Plan.Check(lines.Length==5 && (lines[0]=="Smart Mesher 0.4" || lines[0]=="Smart Mesher 0.5" || lines[0]=="Smart Mesher 0.6") && new[]{"local","refine","standard"}.Contains(lines[2]),"Invalid refinement settings.");
             var initial=Path.Combine(dir,"original.lira.txt");var mesh=Path.Combine(dir,"mesh.lira.txt");
             Plan.Check(lines[3]==Digest(initial) && lines[4]==Digest(mesh),"Export file hash changed. Re-export from the original.");
             var input=Plan.Import(Reader.Read(initial,Dialect.Lira));
@@ -68,7 +69,7 @@ namespace SmartMesher
         public static SolvedMesh Open(string dir,string data)
         {
             var run=new SolvedMesh{Grid=Rebuild(dir),PathName=Path.GetFullPath(data),Name=Path.GetFileNameWithoutExtension(data)};
-            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments),"LIRA SAPR","LIRA SAPR 2024");
+            string root=LiraSession.Root;
             string expected=Path.Combine(root,"Data",run.Name+".txt");
             Plan.Check(string.Equals(expected,run.PathName,StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(run.Name,@"^[\p{L}\d_ -]{1,100}$"),
                 "Select the original solver TXT from the default LIRA-SAPR 2024 Data folder. Use a simple unique model name.");
@@ -80,7 +81,7 @@ namespace SmartMesher
             string log=File.ReadAllText(run.Protocol,Reader.Ansi);
             // Russian success line and input path in the tested 2024 calculation protocol.
             Plan.Check(log.IndexOf(expected,StringComparison.OrdinalIgnoreCase)>=0 &&
-                log.Contains("\u0420\u0430\u0441\u0447\u0435\u0442 \u0443\u0441\u043f\u0435\u0448\u043d\u043e \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d") &&
+                log.Contains(Success) &&
                 log.Contains("FESolver.exe 2024.") &&
                 run.files.Skip(1).All(f=>File.GetLastWriteTimeUtc(f)>=File.GetLastWriteTimeUtc(data)),
                 "Missing, unsuccessful or stale LIRA-SAPR 2024 calculation protocol.");

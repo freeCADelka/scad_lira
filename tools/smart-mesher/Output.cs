@@ -115,7 +115,7 @@ namespace SmartMesher
             Plan.Check(!File.Exists(dir) && !Directory.Exists(dir),"Choose a new output directory. Existing exports are protected.");
             string parent=Path.GetDirectoryName(dir);
             Plan.Check(Directory.Exists(parent),"The parent directory must exist.");
-            string tmp=Path.Combine(parent,".smart-mesher-"+Guid.NewGuid().ToString("N"));
+            string tmp=Path.Combine(parent,".smart-mesher-"+Path.GetRandomFileName());
             Directory.CreateDirectory(tmp);
             try
             {
@@ -207,6 +207,21 @@ namespace SmartMesher
         {
             try
             {
+                if(args.Length>0 && args[0]=="series")
+                {
+                    Plan.Check(args.Length>=5 && args.Length<=7 &&
+                        args.Skip(5).All(a=>a=="--refine" || a=="--local" || a=="--solve") &&
+                        args.Skip(5).Distinct().Count()==args.Length-5 && !(args.Contains("--refine") && args.Contains("--local")),
+                        "smart-mesher series plan|lira|scad INPUT \"0.60 0.40 0.25\" NEW_FOLDER [--refine|--local] [--solve]");
+                    bool solve=args.Skip(5).Contains("--solve");
+                    var input=Plan.Load(args[2],args[1]);
+                    Plan.Check(!solve || (input.Recipe==null && input.Original.Loads.Count>0),"Automatic solution requires a loaded TXT model.");
+                    var series=Series.Prepare(input,args[3],args.Skip(5).Contains("--refine"),args.Skip(5).Contains("--local"),
+                        args[4],i=>Console.WriteLine("Building mesh "+(i+1)),System.Threading.CancellationToken.None);
+                    Console.WriteLine("See series.csv in "+series.Folder);
+                    if(solve)Console.WriteLine(series.Solve(i=>Console.WriteLine(i<series.Items.Count?"Solving mesh "+(i+1):"Comparing results"),System.Threading.CancellationToken.None));
+                    return 0;
+                }
                 if(args.Length>0 && args[0]=="compare")
                 {
                     Plan.Check(args.Length>=6 && args.Length<=2*Study.Limit+2 && args.Length%2==0,

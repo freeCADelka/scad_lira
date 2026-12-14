@@ -308,10 +308,125 @@ namespace SmartMesher
             Test(File.ReadLines(Path.Combine(outputDir,"study.md")).Count(l=>l.StartsWith("## "))==4,"Report all four three-mesh windows");
         }
 
+        static Series CheckSeries(string root)
+        {
+            var token=System.Threading.CancellationToken.None;
+            Test(Series.Parse("0,6  0.4  0,25").SequenceEqual(new[]{.6,.4,.25}),"Mixed decimal notation in a series");
+            Reject(()=>Series.Parse("0.4"),"2 to 6");
+            Reject(()=>Series.Parse("1 .9 .8 .7 .6 .5 .4"),"2 to 6");
+            Reject(()=>Series.Parse(".6 .60"),"strictly decrease");
+            Reject(()=>Series.Parse(".5 .6"),"strictly decrease");
+            Reject(()=>Series.Parse(".6 0"),"Maximum step");
+            string bad=Path.Combine(root,"aborted");
+            var simple=Plan.Parse(Base);
+            Reject(()=>Series.Prepare(simple,".6 .4",false,false,root,i=>{},token),"new folder");
+            Reject(()=>Series.Prepare(simple,".6 .59999",false,false,bad,i=>{},token),"did not increase");
+            Test(!Directory.Exists(bad),"Invalid series has no partial output");
+            using(var cancel=new System.Threading.CancellationTokenSource())
+            {
+                bool stopped=false;
+                try{Series.Prepare(simple,".6 .4",false,false,bad,i=>cancel.Cancel(),cancel.Token);}
+                catch(OperationCanceledException){stopped=true;}
+                Test(stopped && !Directory.Exists(bad) && !Directory.GetDirectories(root,".series-*").Any(),"Cancel removes temporary meshes");
+            }
+            var plan=Series.Prepare(simple,".6 .4",false,false,Path.Combine(root,"plan-series"),i=>{},token);
+            Reject(()=>plan.Validate(token),"loaded TXT");
+            var g=Grid.Build(Plan.Import(Beams()),.6);
+            int first=g.Members.Contacts.Last().First;
+            var runs=new List<int>();
+            var result=Series.Prepare(g.Input,".6 .4 .25",true,false,Path.Combine(root,"series"),runs.Add,token);
+            Test(runs.SequenceEqual(new[]{0,1,2}) && result.Items.Select(x=>x.Cells).SequenceEqual(new[]{1287,2574,5852}),"Three independent refinements from one source");
+            Test(first==g.Members.Contacts.Last().First && g.AllCells.Count()==1287,"Series preserves preview contacts");
+            Test(File.ReadAllLines(Path.Combine(result.Folder,"series.csv")).Length==4 && result.Items.All(x=>x.Review==0),"Manifest and review counts");
+            result.Validate(token);
+            string mesh=Path.Combine(result.Items[1].Folder,"mesh.lira.txt");
+            var saved=File.ReadAllBytes(mesh);
+            File.AppendAllText(mesh,"changed");
+            Reject(()=>result.Validate(token),"prepared series has changed");
+            File.WriteAllBytes(mesh,saved);
+            return result;
+        }
+        static void Capture(Form window,string name)
+        {
+            string dest=Environment.GetEnvironmentVariable("MESHER_COMPARISON");
+            if(string.IsNullOrEmpty(dest))return;
+            // Keep the machine-specific export directory out of documentation images.
+            if(window is SeriesForm)
+            {
+                window.Controls.OfType<TextBox>().Single(t=>t.ReadOnly).Text="Mesh-series";
+                window.ActiveControl=window.Controls.OfType<DataGridView>().Single();
+            }
+            window.ShowInTaskbar=false;window.StartPosition=FormStartPosition.Manual;
+            window.Location=new Point(-16000,-16000);window.Show();window.PerformLayout();
+            using(var image=new Bitmap(window.Width,window.Height))
+            {
+                window.DrawToBitmap(image,new Rectangle(0,0,image.Width,image.Height));
+                string target=Path.Combine(dest,name+".png");
+                if(!File.Exists(target))image.Save(target,System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+        static void Languages(string root,Series set)
+        {
+            string old=Ui.Settings;
+            Ui.Settings=Path.Combine(root,"preferences","language.txt");
+            try
+            {
+                using(var form=new Desk())
+                {
+                    form.ShowInTaskbar=false;form.StartPosition=FormStartPosition.Manual;
+                    form.Location=new Point(-16000,-16000);form.Show();
+                    var controls=form.Controls.OfType<Panel>().SelectMany(p=>p.Controls.Cast<Control>()).ToArray();
+                    var button=controls.OfType<Button>().Single(b=>b.Name=="Language");
+                    var levels=controls.OfType<ComboBox>().Single();
+                    var view=controls.OfType<Viewport>().Single();
+                    var grid=form.Current;
+                    levels.SelectedIndex=3;
+                    button.PerformClick();
+                    Test(Ui.Russian && button.Text=="RU → EN" && controls.Any(c=>c.Text=="Построить сетку"),"Russian UI switch");
+                    Test(grid==form.Current && levels.SelectedIndex==3 && !view.AssemblyMode && view.Level==2,"Language preserves model and floor");
+                    Ui.Russian=false;Ui.Load();
+                    Test(Ui.Russian && Ui.F("Z = {0} m",3.2)=="Z = 3,2 м","Preference reload and Russian decimal display");
+                    Test(Ui.Diagnostic("Line 4 | Unknown keyword test").Contains("Неизвестная команда test"),"Localize diagnostics with line number");
+                    Test(Ui.Diagnostic("Wall 27 must share an entire source edge with the slab.").StartsWith("Стена 27"),"Russian diagnostics keep member IDs");
+                    levels.SelectedIndex=0;
+                    Capture(form,"desktop-ru");
+                    using(var dialog=new CompareForm())
+                    {
+                        dialog.ShowExample();
+                        var table=dialog.Controls.OfType<DataGridView>().Single();
+                        Test(table.Columns[8].HeaderText=="Узел" && table.Rows[0].Cells[1].Value.ToString()=="узел" &&
+                            table.Rows[0].Cells[10].Value.ToString()=="снизилась","Russian results and trends");
+                        Capture(dialog,"comparison-ru");
+                    }
+                    using(var series=new SeriesForm(grid))
+                    {
+                        series.Display(set);
+                        Test(series.Controls.OfType<DataGridView>().Single().Rows.Count==3,"Series table render");
+                        Capture(series,"series-ru");
+                        series.Controls.OfType<TextBox>().Single(t=>!t.ReadOnly).Text="0.5 0.4";
+                        Test(!series.Controls.OfType<Button>().Single(b=>b.Text.Contains("ЛИРА")).Enabled,"Step edits invalidate prepared solver job");
+                    }
+                    controls.OfType<Button>().Single(b=>b.Text=="План").PerformClick();
+                    var editor=controls.OfType<TextBox>().Single(t=>t.Multiline);
+                    editor.AppendText("\r\n# 3,5 м");
+                    string text=editor.Text;
+                    button.PerformClick();
+                    Test(!Ui.Russian && editor.Text==text && form.Current==null,"English switch preserves pending plan edits");
+                    Ui.Russian=true;Ui.Load();
+                    Test(!Ui.Russian && button.Text=="EN → RU","English preference survives restart");
+                    using(var series=new SeriesForm(grid))
+                    {
+                        series.Display(set);Capture(series,"series");
+                    }
+                }
+            }
+            finally{Ui.Settings=old;Ui.Russian=false;}
+        }
+
         [STAThread]
         public static int Main()
         {
-            string root=Path.Combine(Path.GetTempPath(),"scad-lira-test-"+Guid.NewGuid().ToString("N"));
+            string root=Path.Combine(Path.GetTempPath(),"scad-lira-test-"+Path.GetRandomFileName());
             Directory.CreateDirectory(root);
             try
             {
@@ -424,6 +539,7 @@ namespace SmartMesher
                     buttons.Single(btn=>btn.Text=="Plan").PerformClick();
                     Test(form.Current!=null && Near(form.Current.Area,210.6) && form.Current.Applied==2 && !box.Visible,"Switch to the editable polygon example");
                 }
+                Languages(root,CheckSeries(root));
                 Console.WriteLine(count+" checks passed.");return 0;
             }
             catch(Exception e){Console.Error.WriteLine(e);return 1;}
