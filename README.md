@@ -1,57 +1,44 @@
-# scad_lira
+# SCAD LIRA · Structural Engineering Toolbox
 
-Convert structural models between **SCAD Office** and **LIRA-SAPR** on Windows. Verify forces and moments by load case and catch changes in where loads are applied, even when the totals stay the same.
+**Windows x64** · **2 tools available** · [All tools and development plans](ROADMAP.md) · [Verify downloads](downloads/SHA256.md)
 
-[Download the Windows x64 ZIP](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip) · [SHA-256](downloads/SHA256.md) · [Supported records and audit rules](docs/format.md)
+Choose the job you need to do. Each application runs independently, includes a command-line version and works locally. Both use the same [static text exchange profile](docs/format.md).
 
-**Preview 0.1.0** supports a subset of linear static text archives. Export native `.spr` and `.lir` projects to TXT first. An optional COM adapter can also save a native `.lir` from the generated LIRA text archive. SCAD desktop import still needs independent validation.
+| **01　[Model Converter](tools/converter/)** | **02　[Smart Mesher](tools/smart-mesher/)** |
+| :--- | :--- |
+| [![Model Converter for SCAD and LIRA](tools/converter/desktop.png)](tools/converter/) | [![Smart Mesher with support and perimeter zones](tools/smart-mesher/desktop.png)](tools/smart-mesher/) |
+| **Available · Preview 0.1.0** | **Available · Preview 0.1.0** |
+| Exchange linear static TXT models between SCAD Office and LIRA-SAPR. Compare applications, forces and moments by case. | Generate all-quad slab grids from a plan or refine a supported TXT plate model. Inspect perimeter and support cells, then check load balance. |
+| **[Download Converter for Windows](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip)** · [Guide](tools/converter/) | **[Download Smart Mesher for Windows](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip)** · [Guide](tools/smart-mesher/) |
 
-## Try it on Windows
+### Get started
 
-1. Extract the ZIP to a writable folder and run **ScadLira.exe**. The app uses Windows Forms and .NET Framework 4.8 on x64 Windows. The portable builds are unsigned.
-2. Select **SCAD Office → LIRA-SAPR** and drop `examples\plate.scad.txt` into the source field.
-3. Choose a new TXT filename and click **Convert and verify**. The table should show three cases with Fz values of 2.4, 5 and −1.5 tf. Select **Show report** to locate the CSV.
-4. To try the reverse direction, select **LIRA-SAPR → SCAD Office** and open `examples\frame.lira.txt`.
+Extract the ZIP for the tool you want. Launch **ScadLira.exe** to convert a model or **SmartMesher.exe** to generate a mesh. Both previews require .NET Framework 4.8 and are unsigned. Start with the included synthetic examples.
 
-The application runs locally. Existing destination files and reports are protected against overwrite.
+Smart Mesher can export a pair of TXT files. To check a solver import separately, export the imported scheme again and use **Compare two exports** in Model Converter. Compare the same refinement level. Element IDs change when a plate is subdivided.
 
-## Use your own project
+**Scope** · The tools read supported text exports. Native SPR, LIR and SPF input is outside this preview. The converter can request a native LIR through an installed LIRA-SAPR 2024 COM server. Live SCAD import still needs verification. Check geometry, units, restraints, loads and solver assumptions independently before design use.
 
-| Direction | Source | Destination |
-| --- | --- | --- |
-| SCAD → LIRA | Save project data as a text archive in SCAD Office | Import the generated TXT in LIRA-SAPR or enable native LIR output with LIRA-SAPR 2024 installed |
-| LIRA → SCAD | Export or obtain the current LIRA solver input TXT | Read the generated text project in SCAD Office and save it as an SPR |
+### Planned tools
 
-Use spatial scheme 5 with metres, centimetres for bar sections and tonne-force. The converter handles rectangular bars, planar shells, support springs, restraints, static nodal forces and moments, and uniform element loads. Unsupported sections stop conversion. See the [complete profile](docs/format.md) before exporting a large model.
-
-**Convert and verify** reopens the serialized TXT and compares the converted records. **Compare two exports** compares an original TXT against a fresh export from the other application. Use the second check after importing the model. The CSV records per-case source totals, target totals, differences, warnings and affected load IDs. Local loads are verified separately and excluded from global sums.
-
-A match describes the supported records only. Review units, element axes, self-weight, combinations and solver settings before making design decisions.
-
-## Command line
-
-Run these commands from the extracted folder. Use a new destination name on each run.
-
-```bat
-scad-lira.exe convert scad examples\plate.scad.txt plate.lira.txt
-scad-lira.exe convert lira examples\frame.lira.txt frame.scad.txt
-scad-lira.exe audit scad examples\plate.scad.txt plate.lira.txt
-scad-lira.exe convert scad examples\plate.scad.txt native.lira.txt --native
-```
-
-The first argument after the operation is the **source** dialect. In audit mode the second file must be an export in the opposite dialect. Conversions produce `<destination>.audit.csv` and comparisons produce `<second-file>.comparison.csv`. The native option requests an additional LIR from the local 2024 COM server and stops if that server has documents open. The TXT audit remains available if native import fails.
-
-| Exit code | Meaning |
+| Group | Planned applications |
 | --- | --- |
-| 0 | Supported records match |
-| 1 | Differences found |
-| 2 | Invalid input, unsupported data, I/O or native import error |
-| 3 | No explicit loads to verify |
+| Model quality | 3D Model Viewer, Model Checker, Mesh Inspector, Model Compare, Stiffness Manager, Model Cleaner |
+| Loads | Load Collector, Load Auditor, Load Transfer, Load Balance, Combination Manager, Floor Load Map |
+| Design and foundations | Reinforcement, punching, columns, serviceability, ground models, foundations and steel members |
+| Results and documentation | Report Generator, Results Extractor, Envelope Builder, Drawing Checker, Quantity Takeoff, Project Passport |
 
-## Build and test
+[See the complete roadmap and individual scopes →](ROADMAP.md)
 
-On 64-bit Windows with .NET Framework 4.8, run `build.cmd` to compile the GUI and CLI in `bin\`. Run `test.cmd` to rebuild and execute the regression suite. The scripts use the .NET Framework C# compiler and require no NuGet packages.
+### Build from source
 
-The two synthetic examples were imported into LIRA-SAPR 2024 R2.3 and solved. Their regenerated solver input files passed the application-level comparison. The pressure example produced 2.4 tf over 12 m². The frame example produced 4 tf vertical force, −1 tf lateral force and 0.1 tf·m applied nodal couple. SCAD syntax was checked against the vendor manual. A live SCAD import has not been tested.
+Clone the entire repository. Run the command for the desired tool at the repository root. Add `test` to rebuild and execute its checks.
 
-Please use small anonymized reproductions when reporting issues. Keep private engineering data out of public issues and pull requests.
+| Application | Build | Tests | Implementation |
+| --- | --- | --- | --- |
+| Model Converter | `tools\converter\build.cmd` | `tools\converter\build.cmd test` | [Windows application and shared exchange code](src/) · [Tests](tests/) |
+| Smart Mesher | `tools\smart-mesher\build.cmd` | `tools\smart-mesher\build.cmd test` | [Generator, desktop, tests and plans](tools/smart-mesher/) |
+
+The original root scripts still build and test Model Converter. Both builds use the .NET Framework C# compiler, write to `bin\` and need no NuGet packages.
+
+Please report issues with small, anonymized examples. Keep private engineering data out of public issues and pull requests.
