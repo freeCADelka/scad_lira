@@ -9,7 +9,7 @@ Each tool has its own scope and delivery status. **Available** means a downloada
 | Tool | Delivered | Next improvement |
 | --- | --- | --- |
 | [Model Converter](tools/converter/) | Static text exchange and load auditing | Validate with live SCAD exports and expand supported records |
-| [Smart Mesher 0.5](tools/smart-mesher/) | All-quad plans and connected levels, local grading, beams, multi-row wall strips, load checks and refinement studies across 2–6 LIRA-SAPR 2024 solutions | Extend local grading to wall ends, support wall openings and plot the response history of a selected node or member end |
+| [Smart Mesher 0.6](tools/smart-mesher/) | All-quad plans and connected levels, local grading, beams, multi-row wall strips, load checks and automated LIRA-SAPR 2024 studies with 2–6 meshes | Extend local grading to wall ends, support wall openings and plot the response history of a selected node or member end |
 
 ## Planned · Model quality
 
