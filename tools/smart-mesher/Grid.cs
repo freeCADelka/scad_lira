@@ -92,7 +92,7 @@ namespace SmartMesher
             Floors.Add(this);
             Members.Contacts.AddRange(p.Members.Contacts.Select(c=>c.Copy()));
         }
-        public static Grid Build(Plan p,double h,bool refine=false,bool local=false)
+        public static Grid Build(Plan p,double h,bool refine=false,bool local=false,bool gradeTips=true)
         {
             Plan.Check(h>=.005 && h<=100,"Maximum step must be between 0.005 and 100 m.");
             Plan.Check(!local || !p.Members.Stacked,"Use uniform nested subdivision for existing wall rows.");
@@ -144,7 +144,7 @@ namespace SmartMesher
             foreach(var prop in m.Properties)g.Result.Properties.Add(prop.Key,prop.Value);
             foreach(var c in m.Cases)g.Result.Cases.Add(c.Key,c.Value);
             g.Result.Nodes.AddRange(m.Nodes);
-            foreach(var f in g.Floors)f.Generate();
+            foreach(var f in g.Floors)f.Generate(gradeTips);
             g.Transfer();
             return g;
         }
@@ -369,7 +369,7 @@ namespace SmartMesher
             }
             return ids[i,j];
         }
-        void Generate()
+        void Generate(bool gradeTips)
         {
             var m=Input.Original;
             int[] si,sj;
@@ -413,7 +413,7 @@ namespace SmartMesher
                     c.Border=exposed>0;
                     Rim+=exposed;
                 }
-            if(LocalMode)Local.Apply(this,ids);
+            if(LocalMode)Local.Apply(this,ids,gradeTips);
             double gross=Input.Outline==null?Input.Tiles.Sum(b=>b.Area):Input.Outline.Area;
             Plan.Check(Numbers.Near(Area,gross-Input.Openings.Sum(b=>b.Area)),"Area conservation failed.");
             if(Input.Outline!=null)

@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Smart Mesher")]
 [assembly: AssemblyProduct("SCAD LIRA Structural Engineering Toolbox")]
-[assembly: AssemblyVersion("0.7.0.0")]
-[assembly: AssemblyFileVersion("0.7.0.0")]
+[assembly: AssemblyVersion("0.7.1.0")]
+[assembly: AssemblyFileVersion("0.7.1.0")]
 
 namespace SmartMesher
 {
@@ -128,12 +128,12 @@ namespace SmartMesher
         {
             AutoScaleMode=AutoScaleMode.None;
             Font=new Font("Segoe UI",10);ForeColor=Output.Ink;BackColor=Color.White;
-            Text="Smart Mesher 0.7.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
+            Text="Smart Mesher 0.7.1   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
             ClientSize=new Size(1140,710); MinimumSize=new Size(1070,665);
             var top=new Panel{Dock=DockStyle.Top,Height=66,BackColor=Output.Ink,ForeColor=Color.White};
             var brand=Caption(top,"Smart Mesher",20,0,254,64);
             brand.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
-            var tag=Caption(top,"SCAD LIRA    /    PREVIEW  0.7",255,0,230,64);
+            var tag=Caption(top,"SCAD LIRA    /    PREVIEW  0.7.1",255,0,230,64);
             tag.ForeColor=Color.FromArgb(175,213,233);
             top.Width=ClientSize.Width;
             ButtonAt(top,language,"EN → RU",top.Width-502,15,99,ChangeLanguage,false);
@@ -170,7 +170,7 @@ namespace SmartMesher
             refine.CheckedChanged+=InvalidateModel;
             left.Controls.Add(refine);
             local.SetBounds(18,left.Height-195,304,30);
-            local.Text=Ui.T("Local grading at isolated supports");
+            local.Text=Ui.T("Local grading at supports and wall tips");
             local.Anchor=refine.Anchor;
             local.CheckedChanged+=delegate
             {
@@ -234,7 +234,7 @@ namespace SmartMesher
                 finally{updating=false;}
             }
             foreach(var pair in captions)pair.Key.Text=Ui.T(pair.Value);
-            local.Text=Ui.T("Local grading at isolated supports");
+            local.Text=Ui.T("Local grading at supports and wall tips");
             if(mode=="demo")source.Text=Ui.T("Three levels  /  LIRA TXT example");
             else if(mode=="plan")source.Text=Ui.T(planLabel);
             ShowHint();

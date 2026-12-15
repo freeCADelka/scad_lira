@@ -22,7 +22,7 @@ namespace SmartMesher
             return 0;
         }
 
-        public static void Apply(Grid g,int[,] ids)
+        public static void Apply(Grid g,int[,] ids,bool gradeTips)
         {
             var fixedLines=g.Input.Guides.Where(b=>!Candidate(b)).ToArray();
             var visited=new HashSet<int>();
@@ -31,8 +31,9 @@ namespace SmartMesher
             {
                 string reason=Try(g,ids,box,fixedLines,visited);
                 string center=Numbers.F((box.L+box.R)*.5)+","+Numbers.F((box.B+box.T)*.5);
-                g.Patches.Add(Numbers.F(g.Input.Z)+","+center+","+reason);
+                g.Patches.Add(Numbers.F(g.Input.Z)+","+center+","+reason+","+(box.Area>0?"footprint":"point")+",,,");
             }
+            if(gradeTips)WallTips(g,ids,fixedLines);
             double area=g.Cells.Sum(c=>c.Area);
             Plan.Check(Numbers.Near(area,g.Area),"Local grading changed the slab area.");
             g.Area=area;
@@ -107,6 +108,108 @@ namespace SmartMesher
                 return "applied,"+Numbers.F(amount);
             }
             return "quality_limit,0";
+        }
+
+        // Slide only the three generated nodes on the first transverse line
+        // beyond a free tip. The wall edge and every node on it stay fixed.
+        static void WallTips(Grid g,int[,] ids,Box[] lines)
+        {
+            var beams=new HashSet<Box>(g.BeamsAtLevel.Select(m=>m.Trace));
+            var walls=lines.Where(w=>!beams.Contains(w)).GroupBy(w=>new{w.L,w.B,w.R,w.T})
+                .Select(group=>group.First()).OrderBy(w=>w.L).ThenBy(w=>w.B).ThenBy(w=>w.R).ThenBy(w=>w.T);
+            foreach(var wall in walls)
+            {
+                bool alongU=wall.L!=wall.R;
+                foreach(int dir in new[]{-1,1})
+                {
+                    double u=dir<0?wall.L:wall.R,v=dir<0?wall.B:wall.T;
+                    // Collinear seams, intersections, beams and other supports are locked.
+                    if(g.Input.Guides.Any(w=>w.Contains(u,v) && (beams.Contains(w) ||
+                        w.L!=wall.L || w.B!=wall.B || w.R!=wall.R || w.T!=wall.T)))continue;
+                    int i=Array.BinarySearch(g.Us,u),j=Array.BinarySearch(g.Vs,v);
+                    string result=Tip(g,ids,i,j,alongU,dir);
+                    g.Patches.Add(Numbers.F(g.Input.Z)+","+Numbers.F(u)+","+Numbers.F(v)+","+result);
+                }
+            }
+        }
+        static string Tip(Grid g,int[,] ids,int i,int j,bool alongU,int dir)
+        {
+            const string skipped=",0,wall_tip,,,";
+            int di=alongU?dir:0,dj=alongU?0:dir;
+            int x=i+di,y=j+dj;
+            int rx=alongU?1:2,ry=alongU?2:1;
+            // Include the surrounding layer in the clearance check so a reentrant
+            // corner touching a single vertex is protected just like a rim edge.
+            if(x-rx<1 || x+rx>=g.Nx || y-ry<1 || y+ry>=g.Ny)return "boundary"+skipped;
+            var cells=new List<Cell>();
+            for(int a=x-rx-1;a<=x+rx;a++)
+                for(int b=y-ry-1;b<=y+ry;b++)
+                {
+                    var c=g.Map[a,b];
+                    if(c==null)return "boundary"+skipped;
+                    if(a<x-rx || a>=x+rx || b<y-ry || b>=y+ry)continue;
+                    if(c.Corners!=null)return "overlapping_patch"+skipped;
+                    if(c.BL!=c.Shape.B || c.BR!=c.Shape.B || c.TL!=c.Shape.T || c.TR!=c.Shape.T)return "mapped_band"+skipped;
+                    bool front=c.Shape.Contains(g.Us[i],g.Vs[j]);
+                    if(c.Support!=front)return "other_support"+skipped;
+                    cells.Add(c);
+                }
+            if(alongU?g.Input.U.Contains(g.Us[x]):g.Input.V.Contains(g.Vs[y]))return "locked_axis"+skipped;
+            var axis=alongU?g.Us:g.Vs;
+            var transverse=alongU?g.Vs:g.Us;
+            int k=alongU?x:y,m=alongU?y:x;
+            double width=Math.Abs(axis[k]-axis[k-dir]),next=Math.Abs(axis[k+dir]-axis[k]);
+            // The geometric mean minimizes the worse of the two rectangular ratios.
+            double goal=Math.Sqrt((transverse[m]-transverse[m-1])*(transverse[m+1]-transverse[m]));
+            double before=cells.Where(c=>c.Support).Max(c=>c.Ratio);
+            string unchanged=",0,wall_tip,0,"+Numbers.F(before)+","+Numbers.F(before);
+            if(Math.Abs(width-goal)<1e-7)return "balanced"+unchanged;
+            double cap=.25*Math.Min(width,next);
+            double delta=Math.Max(-cap,Math.Min(goal-width,cap));
+            foreach(double scale in new[]{1,.75,.50,.25,.125})
+            {
+                double position=Math.Round(axis[k]+dir*scale*delta,g.Input.Recipe==null?5:8);
+                double shift=(position-axis[k])*dir;
+                if(Math.Abs(shift)<1e-9)continue;
+                var moves=new Dictionary<int,double[]>();
+                for(int n=-1;n<=1;n++)
+                {
+                    int a=x+(alongU?0:n),b=y+(alongU?n:0);
+                    int id=ids[a,b];
+                    if(id<=g.Input.Original.Nodes.Count)return "source_node"+skipped;
+                    moves.Add(id,alongU?new[]{position,g.Vs[b]}:new[]{g.Us[a],position});
+                }
+                var trials=new List<Cell>();
+                foreach(var c in cells)
+                {
+                    var points=c.Points();
+                    var nodes=g.Result.Elements[c.Id-1].Nodes;
+                    int[] order={0,1,3,2};
+                    for(int n=0;n<4;n++)
+                    {
+                        double[] pt;
+                        if(moves.TryGetValue(nodes[order[n]],out pt))points[n]=pt;
+                    }
+                    var trial=new Cell{Shape=c.Shape,Id=c.Id,Support=c.Support};
+                    if(!Measure(trial,points,g.Step) || trial.Review ||
+                        (trial.Support && (trial.MinAngle<89.99999 || trial.Ratio>c.Ratio+1e-8)))break;
+                    trials.Add(trial);
+                }
+                if(trials.Count!=cells.Count)continue;
+                double after=trials.Where(c=>c.Support).Max(c=>c.Ratio);
+                if(after>=before-1e-6)continue;
+                int index=0;
+                for(int a=x-rx;a<x+rx;a++)
+                    for(int b=y-ry;b<y+ry;b++)
+                    {
+                        var trial=trials[index++];
+                        g.Map[a,b]=g.Cells[trial.Id-g.Cells[0].Id]=trial;
+                    }
+                foreach(var move in moves)g.Result.Nodes[move.Key-1]=g.Input.World(move.Value[0],move.Value[1]);
+                g.Applied++;
+                return "applied,"+Numbers.F(Math.Abs(shift)/width)+",wall_tip,"+Numbers.F(shift)+","+Numbers.F(before)+","+Numbers.F(after);
+            }
+            return "quality_limit"+unchanged;
         }
 
         // Four signed corner determinants, no assumption of parallel sides.

@@ -1,5 +1,5 @@
 EN → RU	RU → EN
-SCAD LIRA    /    PREVIEW  0.7	SCAD LIRA    /    ВЕРСИЯ  0.7
+SCAD LIRA    /    PREVIEW  0.7.1	SCAD LIRA    /    ВЕРСИЯ  0.7.1
 Compare LIRA results…	Сравнить расчёты ЛИРА…
 Mesh series…	Серия сеток…
 Open file…	Открыть…
@@ -8,7 +8,7 @@ Three levels	Три уровня
 Local grading  /  U–V	Местное сгущение  /  U–V
 Three levels  /  LIRA TXT example	Три уровня  /  пример ЛИРА TXT
 Extra refinement at supports	Сгущение у опор
-Local grading at isolated supports	Местное сгущение у отдельных опор
+Local grading at supports and wall tips	Сгущение у опор и торцов стен
 Target spacing (m)	Шаг сетки (м)
 Build mesh	Построить сетку
 Export checked files…	Экспорт сетки и проверок…
@@ -137,7 +137,7 @@ Use separately named solutions.	Используйте разные имена �
 Choose a new comparison folder.	Укажите новую папку сравнения.
 Choose a new output directory. Existing exports are protected.	Укажите новую папку. Существующие данные не перезаписываются.
 The parent directory must exist.	Родительская папка должна существовать.
-Select a 0.4 to 0.7 TXT export folder containing refinement.txt.	Выберите папку экспорта TXT версии 0.4–0.7 с файлом refinement.txt.
+Select a 0.4 to 0.7.1 TXT export folder containing refinement.txt.	Выберите папку экспорта TXT версии 0.4–0.7.1 с файлом refinement.txt.
 Invalid refinement settings.	Некорректные параметры разбиения.
 Export file hash changed. Re-export from the original.	Экспортированные данные изменились. Повторите экспорт из исходной модели.
 Comparison requires applied loads.	Для сравнения нужны заданные нагрузки.

@@ -2,7 +2,7 @@
 
 # Smart Mesher
 
-**Available · Preview 0.7.0 · Windows x64**
+**Available · Preview 0.7.1 · Windows x64**
 
 [Download Smart Mesher](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip) · [Checksums](https://github.com/jatvardur28/scad_lira/blob/main/downloads/SHA256.md) · [Model Converter](https://github.com/jatvardur28/scad_lira/tree/main/tools/converter)
 
@@ -10,7 +10,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.7** · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.7.1** · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
@@ -110,7 +110,7 @@ In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must 
 | `levels.csv`, `level-01.png`, ... | Check slab areas, boundary lengths, ID ranges and quality by elevation. Perimeter and support counts overlap. Separate images are included for multi-level runs. |
 | `quality.csv` | Locate each slab cell by Z, refined ID, source parent (0 for plans), local corners, area, edge ratio, min/max angle and minimum scaled Jacobian. |
 | `contacts.csv` | Map each detected column, wall or beam to its original slab nodes, base and far elevations, refined IDs, segments per attached edge, vertical rows and attachment at both ends. |
-| `patches.csv` | Check which point or footprint guides received local grading, the fraction applied and the reason for any skip. Only written in local mode. |
+| `patches.csv` | Check point supports, footprints and free wall tips, including the fraction applied and the reason for each skip. Only written in local mode. |
 | `original.lira.txt`, `refinement.txt` | Keep the normalized source, spacing, mode and SHA-256 digests with the export for comparison. Only written for TXT input. |
 | `assembly.png` | View attached walls and bars in a transparent projection. Only produced for detected structural members. |
 | `balance.csv` | Compare global forces in tf and moments about the origin in tf·m per case. Counts can increase when pressure is subdivided. A header alone means there were no cases. |
@@ -121,11 +121,21 @@ In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must 
 
 ![All-quad slab around a central opening and two supports](local.png)
 
-Choose **Plan** to open [local.mesh](local.mesh) with **Local grading at isolated supports** enabled. Build at 0.60 m. Toggle local grading off, keep **Extra refinement at supports** on and build again to compare cell counts.
+Choose **Plan** to open [local.mesh](local.mesh) with **Local grading at supports and wall tips** enabled. Build at 0.60 m. Toggle local grading off, keep **Extra refinement at supports** on and build again to compare cell counts.
 
 Local mode keeps the main grid and redistributes generated nodes around isolated points or column footprints. It omits the extra full-length offset lines for those guides. The displacement tapers to zero within three strips. The perimeter, openings, source nodes and locked axes stay in place. Small angle changes are allowed in the span. Contact cells in an accepted patch must retain right angles.
 
 The generator tries inward shifts from 38% down to 8% of the adjacent spacing. A trial requires positive corner determinants, angles from 75° to 105° and ratios up to 1.6 at supports and 2.0 elsewhere. A nearby wall, beam, boundary, locked station or another patch can prevent a shift. Check `patches.csv` before using the mesh. If a location was skipped, inspect it and try the full support refinement mode.
+
+### Free wall tips
+
+Open [wall-tips.mesh](wall-tips.mesh) as a plan, set the spacing to 0.60 m, enable **Local grading at supports and wall tips** and rebuild. The floor has a recess, two openings, four column footprints and three walls. The same adjustment runs on eligible walls in supported TXT models. Multi-row wall subdivision still uses the nested method.
+
+![Wall end before and after the local adjustment](wall-tips.svg)
+
+At a free end the program tries to move three generated nodes along the wall axis, just beyond the tip. It uses the two transverse spacings to choose a target width and limits movement to one quarter of the smaller adjacent axial spacing. The two cells ahead of the tip must remain rectangular. Neither edge ratio may deteriorate and the worse ratio must improve. Transition cells in the span can skew within the local quality limits. Existing mesh connectivity, wall nodes, locked coordinates and perimeter cells stay fixed. Straight seams and junctions are excluded. Openings, nearby supports and overlapping patches can prevent the change.
+
+In `patches.csv`, `wall_tip` rows use the tip coordinates. The signed shift is positive away from the wall. The two ratios refer to the cells directly ahead of that tip. The fraction is the absolute shift divided by the original width. A blank ratio indicates an early clearance or geometry check. For a series, `zones.csv` covers all cells at wall ends and junctions.
 
 ### How spacing is selected
 
@@ -182,7 +192,7 @@ For each case, member or node kind, component and unit, the numerator is the gre
 
 Open **Compare LIRA results → Show solved example** to inspect [36 groups](beams-summary.csv) without a solver. The app reads [744 values per mesh](beams-values.tsv) from three LIRA solutions of the synthetic three-level model. For new runs, Smart Mesher reads completed solutions through the installed [LIRA results API](https://help.liraland.com/ru-ru/extensions/lira-fem-res-api.html). Use the automatic series above or compare existing runs with the manual workflow below.
 
-1. Export two to six meshes from the same **loaded TXT model** using the same refinement options. Use separate new folders and keep all files together. Each successive mesh needs a smaller target spacing and more slab cells. Version 0.7 reads export folders from versions 0.4 through 0.7.
+1. Export two to six meshes from the same **loaded TXT model** using the same refinement options. Use separate new folders and keep all files together. Each successive mesh needs a smaller target spacing and more slab cells. Version 0.7.1 reads exports from 0.4 through 0.7.1. Older exports retain their original local grading when rebuilt.
 2. Import each folder’s `mesh.lira.txt` into LIRA-SAPR 2024 x64. Keep the original numbering, loads, units and model settings. Give the runs distinct names such as `Beam060`, `Beam040` and `Beam025`. Solve each model and keep its solver files.
 3. In **Compare LIRA results**, set **Meshes** and fill the rows from coarse to fine. Browse to each export’s `refinement.txt` on the left and the solver-generated TXT on the right, for example `%PUBLIC%\Documents\LIRA SAPR\LIRA SAPR 2024\Data\Beam060.txt`. Choose **Compare and save** and name a new folder.
 4. For three or more meshes, read **study.md** for every step. The desktop table shows the last two intervals. Compare **Prior |Δ|** with **Last |Δ|**. Orange marks a larger absolute difference. Hover over the trend for the prior location. A maximum can move between members or nodes.
@@ -249,6 +259,7 @@ For `compare` or `series` with `--solve`, put the optional `--limit=5` argument 
 | Beams at 0.40 m | 2,574 slab quads, 1,664 wall quads, 9 columns, 108 beam segments and 4,440 nodes. All 130 wall contact segments matched. The second solve had 4,353 load applications. The two solutions supplied 744 pairs across four cases. |
 | Beams at 0.25 m | 5,852 slab quads, 3,914 wall quads, 9 columns, 168 beam segments and 10,079 nodes. All 190 wall contact segments matched. The third solution adds 744 values across the same four cases. |
 | Beams reimported from 0.60 m at 0.20 m | 5,148 slab quads, 3,168 wall quads, 9 columns, 156 beam segments and 8,600 nodes. |
+| Free wall tips at 0.60 m | Two tips improved. The worst ratio across 24 tip cells decreased from 1.481 to 1.296. All 6,043 quads, 464 boundary nodes and 92 wall guide nodes retained their connectivity. The worst ratio over all supports remained 1.481. |
 | Local at 0.60 m | Both patches applied at 26%. 1,200 quads compared with 1,496 using full support strips. All 32 support cells have right angles, worst support ratio 1.05 and worst perimeter ratio 1.50. |
 | Three levels without beams at 0.60 m | 891 slab quads, 792 wall quads, 9 bars, 1,803 nodes. The slabs cover 24, 24 and 18 m². All 90 wall contact segments share slab node IDs. LIRA-SAPR 2024 R2.3 solved this synthetic model and its regenerated TXT matched 1,690 load applications across four cases. |
 | Same model at 0.40 m | 1,859 slab quads, 1,664 wall quads, 9 bars and 3,695 nodes. All 130 wall contact segments matched. Both meshes preserve slab areas, perimeters and applied forces and moments. This comparison checks geometry and load transfer only. |

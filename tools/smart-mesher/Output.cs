@@ -159,12 +159,12 @@ namespace SmartMesher
                 File.WriteAllLines(Path.Combine(tmp,"balance.csv"),new[]{"case,side,applications,Fx_tf,Fy_tf,Fz_tf,Mx_tf_m,My_tf_m,Mz_tf_m"}.Concat(g.Balance));
                 File.WriteAllLines(Path.Combine(tmp,"level-balance.csv"),new[]{"case,z_min_m,z_max_m,side,applications,Fx_tf,Fy_tf,Fz_tf,Mx_tf_m,My_tf_m,Mz_tf_m"}.Concat(g.LevelBalance));
                 if(g.LocalMode)File.WriteAllLines(Path.Combine(tmp,"patches.csv"),
-                    new[]{"z_m,center_u_m,center_v_m,status,offset_fraction"}.Concat(g.Floors.SelectMany(f=>f.Patches)));
+                    new[]{"z_m,center_u_m,center_v_m,status,offset_fraction,kind,axial_shift_m,front_ratio_before,front_ratio_after"}.Concat(g.Floors.SelectMany(f=>f.Patches)));
                 var notes=new StringBuilder();
 
                 notes.AppendLine("# Smart Mesher / geometric checks").AppendLine().AppendLine(g.Summary()).AppendLine();
                 notes.AppendLine("Total boundary length including cutouts in metres = "+g.Floors.Sum(f=>f.Rim).ToString("0.########",CultureInfo.InvariantCulture));
-                if(g.LocalMode)notes.AppendLine("Local grading applied at "+g.Floors.Sum(f=>f.Applied)+" of "+g.Floors.Sum(f=>f.Patches.Count)+" point or footprint guides. See patches.csv.");
+                if(g.LocalMode)notes.AppendLine("Local grading applied at "+g.Floors.Sum(f=>f.Applied)+" of "+g.Floors.Sum(f=>f.Patches.Count)+" support zones. See patches.csv for the two front cells at each free wall tip and any skipped zones.");
                 else if(g.Split==0)notes.AppendLine("Enhanced support refinement = "+(g.Refine?"on":"off")+".");
                 notes.AppendLine("Slab levels = "+g.Floors.Count+". See levels.csv for overlapping perimeter and support counts.");
                 notes.AppendLine().AppendLine("| Level | Z (m) | Quads | Area (m²) | Boundary (m) | Review |").AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");

@@ -247,6 +247,62 @@ namespace SmartMesher
             gap.Elements.RemoveAt(g.Members.Contacts.First(c=>c.IsWall).First+2);
             Reject(()=>Plan.Import(gap),"Gap or overlap");
         }
+        static void TipChecks(string root)
+        {
+            var p=Plan.Load("wall-tips.mesh","plan");
+            var prior=Grid.Build(p,.6,true,true,false);
+            var revised=Grid.Build(p,.6,true,true);
+            var before=new Priority(prior);var after=new Priority(revised);
+            Test(revised.Cells.Count==prior.Cells.Count && revised.Result.Nodes.Count==prior.Result.Nodes.Count &&
+                Near(revised.Area,188.64) && Near(prior.Rim,revised.Rim),"Fixed topology and two openings on the rotated floor");
+            Test(before.Ends.Ratio>1.48 && after.Ends.Ratio<1.30 && after.Clear &&
+                revised.Cells.Where(c=>c.Support).All(c=>Near(c.MinAngle,90) && Near(c.MaxAngle,90)),
+                "Wall tips closer to square with all contacts rectangular");
+            Test(revised.Cells.Where(c=>c.Support).All(c=>c.Ratio<=prior.Cells[c.Id-1].Ratio+1e-8) &&
+                revised.Cells.All(c=>!c.Review && Near(c.Area,Geometry.Measure(revised.Result,revised.Result.Elements[c.Id-1])[0])),
+                "No support ratio regresses and rotated areas match");
+            Test(revised.Cells.Where(c=>c.Border).All(c=>revised.Result.Elements[c.Id-1].Nodes.All(n=>
+                revised.Result.Nodes[n-1].SequenceEqual(prior.Result.Nodes[n-1]))),"No movement at outer or opening edges");
+            Test(revised.Patches.Count(line=>line.Contains(",applied,") && line.Contains(",wall_tip,"))==2 &&
+                revised.Patches.All(line=>line.Split(',').Length==9),"Both tip orientations and consistent patch audit");
+            var junction=Grid.Build(Plan.Parse(Base+"wall 1 1 2 1\nwall 2 1 3 1\nwall 2 1 2 2"),.25,true,true);
+            Test(junction.Patches.Count==3,"Only free ends are considered at a T junction");
+            var hole=Grid.Build(Plan.Parse(Base+"wall 1 1.5 2 1.5\nopening 2.2 1 3 2"),.4,true,true);
+            Test(hole.Patches.Any(l=>l.StartsWith("0,2,1.5,boundary,")),"Skip a tip with no transition strip before a cutout");
+
+            // A loaded wall with an interior slab joint and a narrow bay beyond it.
+            var model=new Model{Scheme=5};
+            var sample=Junction();
+            foreach(int k in new[]{1,2})model.Properties.Add(k,sample.Properties[k]);
+            model.Cases.Add(1,"Slab");
+            foreach(double y in new[]{0.0,3,6})foreach(double x in new[]{0.0,2,6,6.4,9})
+                model.Nodes.Add(new[]{x,y,0.0});
+            for(int j=0;j<2;j++)for(int i=1;i<=4;i++)
+            {
+                int n=5*j+i;
+                model.Elements.Add(new Element{Type=44,Property=1,Nodes=new[]{n,n+1,n+5,n+6}});
+                model.Loads.Add(new Load{Kind=16,Target=model.Elements.Count,Dir=3,Case=1,Value=.12*i});
+            }
+            model.Nodes.Add(new[]{2.0,3,-3});model.Nodes.Add(new[]{6.0,3,-3});
+            model.Elements.Add(new Element{Type=44,Property=2,Nodes=new[]{16,17,7,8}});
+            var input=Plan.Import(model);
+            var g=Grid.Build(input,.6,true,true);
+            Test(g.Applied==1 && g.Balance.Count==2 && g.Result.Nodes.Take(17).Zip(model.Nodes,(a,b)=>a.SequenceEqual(b)).All(t=>t),
+                "Loaded wall tip preserves source IDs and balances distributed loads");
+            var folder=Path.Combine(root,"tip");
+            Output.Export(g,folder);
+            Test(SolvedMesh.Rebuild(folder).Applied==1 &&
+                Audit.Compare(Reader.Read(Path.Combine(folder,"mesh.scad.txt"),Dialect.Scad),
+                    Reader.Read(Path.Combine(folder,"mesh.lira.txt"),Dialect.Lira)).State=="MATCH",
+                "Rebuild and compare both archives after a local wall adjustment");
+            var legacy=Grid.Build(input,.6,true,true,false);
+            folder=Path.Combine(root,"legacy-tip");
+            Output.Export(legacy,folder);
+            string settings=Path.Combine(folder,"refinement.txt");
+            var lines=File.ReadAllLines(settings);lines[0]="Smart Mesher 0.7";File.WriteAllLines(settings,lines);
+            Test(SolvedMesh.Rebuild(folder).Applied==0,"Preserve the previous geometry when reading older solved runs");
+        }
+
         static void LocalChecks(string root)
         {
             var p=Plan.Load("local.mesh","plan");
@@ -552,6 +608,7 @@ namespace SmartMesher
                 BeamChecks(root);
                 LocalChecks(root);
                 SampleChecks(root);
+                TipChecks(root);
                 ChoiceChecks(root);
                 Application.EnableVisualStyles();
                 using(var dialog=new CompareForm())
