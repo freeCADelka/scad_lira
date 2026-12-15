@@ -160,12 +160,16 @@ namespace SmartMesher
                 File.WriteAllLines(Path.Combine(tmp,"level-balance.csv"),new[]{"case,z_min_m,z_max_m,side,applications,Fx_tf,Fy_tf,Fz_tf,Mx_tf_m,My_tf_m,Mz_tf_m"}.Concat(g.LevelBalance));
                 if(g.LocalMode)File.WriteAllLines(Path.Combine(tmp,"patches.csv"),
                     new[]{"z_m,center_u_m,center_v_m,status,offset_fraction,kind,axial_shift_m,front_ratio_before,front_ratio_after"}.Concat(g.Floors.SelectMany(f=>f.Patches)));
+                if(g.JunctionStudy!=null)g.JunctionStudy.Save(tmp);
                 var notes=new StringBuilder();
 
                 notes.AppendLine("# Smart Mesher / geometric checks").AppendLine().AppendLine(g.Summary()).AppendLine();
                 notes.AppendLine("Total boundary length including cutouts in metres = "+g.Floors.Sum(f=>f.Rim).ToString("0.########",CultureInfo.InvariantCulture));
                 if(g.LocalMode)notes.AppendLine("Local grading applied at "+g.Floors.Sum(f=>f.Applied)+" of "+g.Floors.Sum(f=>f.Patches.Count)+" support zones. See patches.csv for the two front cells at each free wall tip and any skipped zones.");
                 else if(g.Split==0)notes.AppendLine("Enhanced support refinement = "+(g.Refine?"on":"off")+".");
+                if(g.JunctionStudy!=null)
+                    notes.AppendLine("Wall junctions and columns improved = "+g.JunctionStudy.Gains+". Change in element count = "+g.JunctionStudy.ElementDelta+
+                        ". See [junctions.csv](junctions.csv), [edge-checks.csv](edge-checks.csv) and [strip-trials.csv](strip-trials.csv).");
                 notes.AppendLine("Slab levels = "+g.Floors.Count+". See levels.csv for overlapping perimeter and support counts.");
                 notes.AppendLine().AppendLine("| Level | Z (m) | Quads | Area (m²) | Boundary (m) | Review |").AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
                 int level=0;
@@ -243,6 +247,8 @@ namespace SmartMesher
                 Output.Export(grid,args[3]);
                 Console.WriteLine(grid.Floors.Count+" level(s)   |   "+grid.Summary());
                 if(grid.LocalMode)Console.WriteLine("Local patches applied: "+grid.Floors.Sum(f=>f.Applied)+" of "+grid.Floors.Sum(f=>f.Patches.Count));
+                if(grid.JunctionStudy!=null)Console.WriteLine("Improved junctions and columns = "+grid.JunctionStudy.Gains+
+                    "   |   FE change = "+grid.JunctionStudy.ElementDelta+"   |   See junctions.csv and edge-checks.csv");
                 Console.WriteLine("See report.md and quality.csv in "+args[3]);
                 return 0;
             }

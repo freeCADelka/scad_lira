@@ -2,7 +2,7 @@
 
 # Smart Mesher
 
-**Available · Preview 0.7.1 · Windows x64**
+**Available · Preview 0.8.0 · Windows x64**
 
 [Download Smart Mesher](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip) · [Checksums](https://github.com/jatvardur28/scad_lira/blob/main/downloads/SHA256.md) · [Model Converter](https://github.com/jatvardur28/scad_lira/tree/main/tools/converter)
 
@@ -10,7 +10,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.7.1** · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.8.0** · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
@@ -121,15 +121,37 @@ In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must 
 
 ![All-quad slab around a central opening and two supports](local.png)
 
-Choose **Plan** to open [local.mesh](local.mesh) with **Local grading at supports and wall tips** enabled. Build at 0.60 m. Toggle local grading off, keep **Extra refinement at supports** on and build again to compare cell counts.
+Choose **Plan** to open [local.mesh](local.mesh) with **Local grading at supports and joints** enabled. Build at 0.60 m. Toggle local grading off, keep **Extra refinement at supports** on and build again to compare cell counts.
 
-Local mode keeps the main grid and redistributes generated nodes around isolated points or column footprints. It omits the extra full-length offset lines for those guides. The displacement tapers to zero within three strips. The perimeter, openings, source nodes and locked axes stay in place. Small angle changes are allowed in the span. Contact cells in an accepted patch must retain right angles.
+The initial local pass keeps the main grid and redistributes generated nodes around isolated points or column footprints. It omits the extra full-length offset lines for those guides. The displacement tapers to zero within three strips. The perimeter, openings, source nodes and locked axes stay in place. Small angle changes are allowed in the span. Contact cells in an accepted patch must retain right angles.
 
 The generator tries inward shifts from 38% down to 8% of the adjacent spacing. A trial requires positive corner determinants, angles from 75° to 105° and ratios up to 1.6 at supports and 2.0 elsewhere. A nearby wall, beam, boundary, locked station or another patch can prevent a shift. Check `patches.csv` before using the mesh. If a location was skipped, inspect it and try the full support refinement mode.
 
+### Wall intersections and piers
+
+Open [junctions.mesh](junctions.mesh), enable **Local grading at supports and joints**, set **Target spacing** to 0.60 m and build. Export to a fresh folder. The 24 × 12 m slab is rotated by 12° and has two openings, three types of wall intersection and a 1.2 × 0.4 m pier footprint. Walls and footprints on a plan are geometric guides. Use a supported TXT model for actual members and applied loads.
+
+| Check on this plan at 0.60 m | 0.7.1 | 0.8.0 |
+| --- | ---: | ---: |
+| Slab quads | 9,429 | 8,631 |
+| Worst edge ratio at the T | 1.481 | 1.333 |
+| Worst edge ratio at the cross | 1.481 | 1.333 |
+| Worst edge ratio at the L | 1.000 | 1.000 |
+| Worst edge ratio along the perimeter including openings | 1.531 | 1.500 |
+
+An edge ratio of 1 means equal edge lengths. Check the angles too. At 0.70 m the same example takes a different path. The pier ratio falls from 1.475 to 1.333 with 124 additional quads. These are geometric comparisons on a synthetic input. Verify the effect on forces and displacements using separate solved meshes.
+
+The program first builds the 0.7.1 mesh. It identifies corners, tees and crosses on each side of the slab independently, skips straight seams and checks cells around column axes or footprints. If a target ratio exceeds 1.20, it can try moving the first generated offset from 0.45 to 0.50 times the spacing on wall and column stations. It can also try additional subdivisions on up to eight promising intervals, together or individually. Each trial reruns grid sizing, local adjustments, member generation and load checks. There are at most six trials, fewer on large models. Fixed geometry stays in place. Generated nodes and element IDs can change across connected floors.
+
+A trial must improve at least one target's worst ratio by 0.01 or more. It must preserve or improve the worst ratio at every other checked site, including free ends. Each continuous boundary run, including each side of a cutout, has its own limits based on the previous maximum ratio, angular deviation and flag count. The same checks cover the full perimeter, supports and attached wall rows as groups. Additional flags in the transition ring or span reject the trial. Total element count may grow by at most 5% over the starting mesh. These thresholds guide the search. Individual cells within a run can still change shape.
+
+- `junctions.csv` lists local coordinates, kind, slab side, incident cells, before and after ratios and the final worst element ID. The desktop counter includes improvements of at least 0.01 at intersections and columns. Free ends are recorded separately from that count.
+- `edge-checks.csv` lists boundary runs in the plan grid. For example, `-V` marks the exposed side toward decreasing V. The line coordinate is V and the start and end are U. Compare ratios, deviations from 90° and flagged cells on the same row.
+- `strip-trials.csv` records accepted and rejected changes. `UV` denotes offset adjustment. `U` and `V` mark split intervals. Rows with the same trial number belong to one candidate. A rejected candidate leaves the last accepted mesh intact.
+
 ### Free wall tips
 
-Open [wall-tips.mesh](wall-tips.mesh) as a plan, set the spacing to 0.60 m, enable **Local grading at supports and wall tips** and rebuild. The floor has a recess, two openings, four column footprints and three walls. The same adjustment runs on eligible walls in supported TXT models. Multi-row wall subdivision still uses the nested method.
+Open [wall-tips.mesh](wall-tips.mesh) as a plan, set the spacing to 0.60 m, enable **Local grading at supports and joints** and rebuild. The floor has a recess, two openings, four column footprints and three walls. The same adjustment runs on eligible walls in supported TXT models. Multi-row wall subdivision still uses the nested method.
 
 ![Wall end before and after the local adjustment](wall-tips.svg)
 
@@ -139,7 +161,7 @@ In `patches.csv`, `wall_tip` rows use the tip coordinates. The signed shift is p
 
 ### How spacing is selected
 
-Outside nested subdivision, **Extra refinement at supports** is automatic for multiple levels. In the desktop app it starts enabled. For single-level command-line jobs, add `--refine` to enable it. For guides using full strips, where space permits, the first two offsets from a guide are 0.45 and 1.05 times the target spacing. Contact strips target at most half the requested spacing. Enhanced mode requires right angles at contacts within 0.00001° and targets edge ratios up to 1.55 in critical strips and 2.0 in the span. These are inspection settings. Narrow clearances may require a smaller target or a different layout.
+Outside nested subdivision, **Extra refinement at supports** is automatic for multiple levels. In the desktop app it starts enabled. For single-level command-line jobs, add `--refine` to enable it. For guides using full strips, where space permits, the initial two offsets from a guide are 0.45 and 1.05 times the target spacing. Contact strips target at most half the requested spacing. Enhanced mode requires right angles at contacts within 0.00001° and targets edge ratios up to 1.55 in critical strips and 2.0 in the span. These are inspection settings. Narrow clearances may require a smaller target or a different layout.
 
 The edge ratio for an oblique cell is its longest edge divided by its shortest. The scaled corner Jacobian is the signed sine of the corner angle. Cell orientation is checked before computing the minimum. The software marks angles under 75° for review and rejects angles below 60°, ratios above 2.5 in the span, or ratios above 1.8 at contacts, wall panels or boundaries. These thresholds guide mesh inspection and do not certify a design.
 
@@ -192,7 +214,7 @@ For each case, member or node kind, component and unit, the numerator is the gre
 
 Open **Compare LIRA results → Show solved example** to inspect [36 groups](beams-summary.csv) without a solver. The app reads [744 values per mesh](beams-values.tsv) from three LIRA solutions of the synthetic three-level model. For new runs, Smart Mesher reads completed solutions through the installed [LIRA results API](https://help.liraland.com/ru-ru/extensions/lira-fem-res-api.html). Use the automatic series above or compare existing runs with the manual workflow below.
 
-1. Export two to six meshes from the same **loaded TXT model** using the same refinement options. Use separate new folders and keep all files together. Each successive mesh needs a smaller target spacing and more slab cells. Version 0.7.1 reads exports from 0.4 through 0.7.1. Older exports retain their original local grading when rebuilt.
+1. Export two to six meshes from the same **loaded TXT model** using the same refinement options. Use separate new folders and keep all files together. Each successive mesh needs a smaller target spacing and more slab cells. Version 0.8.0 reads exports from 0.4 through 0.8. Older exports retain their original local grading when rebuilt. Keep local runs from the same grading revision together.
 2. Import each folder’s `mesh.lira.txt` into LIRA-SAPR 2024 x64. Keep the original numbering, loads, units and model settings. Give the runs distinct names such as `Beam060`, `Beam040` and `Beam025`. Solve each model and keep its solver files.
 3. In **Compare LIRA results**, set **Meshes** and fill the rows from coarse to fine. Browse to each export’s `refinement.txt` on the left and the solver-generated TXT on the right, for example `%PUBLIC%\Documents\LIRA SAPR\LIRA SAPR 2024\Data\Beam060.txt`. Choose **Compare and save** and name a new folder.
 4. For three or more meshes, read **study.md** for every step. The desktop table shows the last two intervals. Compare **Prior |Δ|** with **Last |Δ|**. Orange marks a larger absolute difference. Hover over the trend for the prior location. A maximum can move between members or nodes.

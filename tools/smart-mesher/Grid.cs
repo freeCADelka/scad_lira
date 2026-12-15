@@ -67,6 +67,22 @@ namespace SmartMesher
         public readonly bool Refine;
         public int Split,Applied;
         public bool LocalMode;
+        public int LocalRevision;
+        public Junctions JunctionStudy;
+        // A signed index addresses one original strip across all connected levels.
+        internal int Strip(double coordinate,bool alongU)
+        {
+            int k=Array.BinarySearch(alongU?x:y,coordinate);
+            int index=k<0?~k:k+1;
+            return alongU?index:-index;
+        }
+        internal int Divisions(int key){return key>0?nx[key-1]:ny[-key-1];}
+        internal string StripBounds(int key)
+        {
+            var a=key>0?x:y;
+            int k=Math.Abs(key);
+            return (key>0?"U":"V")+","+Numbers.F(a[k-1])+","+Numbers.F(a[k]);
+        }
         public readonly List<string> Patches=new List<string>();
         public readonly List<Structure.Contact> BeamsAtLevel=new List<Structure.Contact>();
         public readonly List<Structure.Contact> ColumnsAtLevel=new List<Structure.Contact>();
@@ -92,7 +108,13 @@ namespace SmartMesher
             Floors.Add(this);
             Members.Contacts.AddRange(p.Members.Contacts.Select(c=>c.Copy()));
         }
-        public static Grid Build(Plan p,double h,bool refine=false,bool local=false,bool gradeTips=true)
+        public static Grid Build(Plan p,double h,bool refine=false,bool local=false,bool gradeTips=true,bool junctions=true)
+        {
+            int revision=!local?0:!gradeTips?1:!junctions?2:3;
+            var grid=BuildCore(p,h,refine,local,revision,null);
+            return revision==3?Junctions.Improve(grid):grid;
+        }
+        internal static Grid BuildCore(Plan p,double h,bool refine,bool local,int revision,Junctions.Change change)
         {
             Plan.Check(h>=.005 && h<=100,"Maximum step must be between 0.005 and 100 m.");
             Plan.Check(!local || !p.Members.Stacked,"Use uniform nested subdivision for existing wall rows.");
@@ -104,8 +126,8 @@ namespace SmartMesher
             var guides=p.Floors.SelectMany(f=>f.Guides).Where(b=>!nested && (!local || !Local.Candidate(b))).ToArray();
             var u=new SortedSet<double>(p.Floors.SelectMany(f=>f.U));
             var v=new SortedSet<double>(p.Floors.SelectMany(f=>f.V));
-            g.x=g.Bands(u,guides.SelectMany(b=>new[]{b.L,b.R}));
-            g.y=g.Bands(v,guides.SelectMany(b=>new[]{b.B,b.T}));
+            g.x=g.Bands(u,change==null?null:change.U,guides.SelectMany(b=>new[]{b.L,b.R}));
+            g.y=g.Bands(v,change==null?null:change.V,guides.SelectMany(b=>new[]{b.B,b.T}));
             Budget((long)(g.x.Length-1)*g.Floors.Count,g.y.Length-1);
             if(nested)
             {
@@ -121,7 +143,7 @@ namespace SmartMesher
             g.CheckBudget();
             foreach(var f in g.Floors)
             {
-                f.Split=g.Split;f.LocalMode=local;
+                f.Split=g.Split;f.LocalMode=local;f.LocalRevision=revision;
                 f.BeamsAtLevel.AddRange(g.Members.Contacts.Where(c=>c.Beam && c.BaseZ==f.Input.Z));
                 f.ColumnsAtLevel.AddRange(g.Members.Contacts.Where(c=>c.Column &&
                     (c.BaseZ==f.Input.Z || (c.Both && c.Z==f.Input.Z))).GroupBy(c=>c.Start).Select(group=>group.First()));
@@ -135,6 +157,14 @@ namespace SmartMesher
                 bool changed=Smooth(g.x,g.nx)|Smooth(g.y,g.ny);
                 foreach(var f in g.Floors)changed|=f.Size();
                 g.CheckBudget();
+                if(!changed && change!=null && change.Splits.Count>0)
+                {
+                    foreach(int key in change.Splits)
+                        if(key>0)g.nx[key-1]++;else g.ny[-key-1]++;
+                    g.CheckBudget();
+                    change=null;
+                    continue;
+                }
                 if(!changed)break;
                 Plan.Check(pass<48,"Spacing did not stabilize. Review the locked grid lines.");
             }
@@ -144,7 +174,7 @@ namespace SmartMesher
             foreach(var prop in m.Properties)g.Result.Properties.Add(prop.Key,prop.Value);
             foreach(var c in m.Cases)g.Result.Cases.Add(c.Key,c.Value);
             g.Result.Nodes.AddRange(m.Nodes);
-            foreach(var f in g.Floors)f.Generate(gradeTips);
+            foreach(var f in g.Floors)f.Generate(revision>=2);
             g.Transfer();
             return g;
         }
@@ -168,7 +198,12 @@ namespace SmartMesher
         {
             return i<0||j<0||i>=x.Length-1||j>=y.Length-1 ? 0 : domain[i,j];
         }
-        double[] Bands(SortedSet<double> stations,IEnumerable<double> support)
+        double Offset(int band,double station,ISet<double> balance)
+        {
+            if(band==1)return 1.05*Step;
+            return (balance!=null && balance.Contains(station)?.5:.45)*Step;
+        }
+        double[] Bands(SortedSet<double> stations,ISet<double> balance,IEnumerable<double> support)
         {
             var a=stations.ToArray();
             var marks=new HashSet<double>(support);
@@ -187,9 +222,8 @@ namespace SmartMesher
                     int bands=gap>=(pair?2.75:1.75)?2:gap>=(pair?1.50:1.0)?1:0;
                     for(int k=0;k<bands;k++)
                     {
-                        double offset=(k==0?.45:1.05)*Step;
-                        if(left)result.Add(Math.Round(l+offset,digits));
-                        if(right)result.Add(Math.Round(r-offset,digits));
+                        if(left)result.Add(Math.Round(l+Offset(k,l,balance),digits));
+                        if(right)result.Add(Math.Round(r-Offset(k,r,balance),digits));
                     }
                     continue;
                 }

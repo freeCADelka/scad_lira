@@ -1,0 +1,19 @@
+# Three wall junctions and a rectangular pier with two service openings
+frame 0 0 3.2 12
+plate 3000000 0.2 0.25
+slab 0 0 24 12
+wall 2 6 7 6
+wall 4 3 4 6
+wall 10 6 15 6
+wall 12 3 12 9
+wall 18 6 22 6
+wall 18 6 18 9
+opening 4.4 8.5 6.2 10.5
+wall 0 0 24 0
+wall 0 12 24 12
+wall 4.4 8.5 6.2 8.5
+wall 4.4 10.5 6.2 10.5
+opening 12.4 1 14.2 2.5
+wall 12.4 1 14.2 1
+wall 12.4 2.5 14.2 2.5
+column 19.8 3 1.2 0.4

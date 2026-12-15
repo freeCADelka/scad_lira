@@ -35,10 +35,10 @@ namespace SmartMesher
         public readonly int Elements;
         public IEnumerable<Zone> Zones {get{return new[]{Rim,Ends,Columns,Contact,Faces,Ring,Span};}}
         public bool Clear {get{return Rim.Flags+Ends.Flags+Columns.Flags+Contact.Flags+Faces.Flags==0;}}
-        public Priority(Grid g)
+        public Priority(Grid g,Action<Grid,int[,]> collect=null)
         {
             Step=g.Step;Elements=g.Result.Elements.Count;
-            foreach(var f in g.Floors)Inspect(f,g.Members.Contacts);
+            foreach(var f in g.Floors)Inspect(f,g.Members.Contacts,collect);
             foreach(var wall in g.Members.Contacts.Where(c=>c.IsWall))
             {
                 // In each wall strip children are numbered along the trace, then through the height.
@@ -70,7 +70,7 @@ namespace SmartMesher
             for(int i=l;i<r;i++){mask[i,s]|=1<<shift;mask[i+1,s]|=2<<shift;}
             for(int j=s;j<t;j++){mask[l,j]|=4<<shift;mask[l,j+1]|=8<<shift;}
         }
-        static bool End(int bits){return bits!=0 && bits!=3 && bits!=12;}
+        internal static bool End(int bits){return bits!=0 && bits!=3 && bits!=12;}
         static void MarkColumn(Grid f,Box b,bool[,] mark)
         {
             int l=Array.BinarySearch(f.Us,b.L),r=Array.BinarySearch(f.Us,b.R);
@@ -79,14 +79,10 @@ namespace SmartMesher
             for(int i=Math.Max(0,l-1);i<=Math.Min(f.Nx-1,r);i++)
                 for(int j=Math.Max(0,s-1);j<=Math.Min(f.Ny-1,t);j++)mark[i,j]=true;
         }
-        void Inspect(Grid f,List<Structure.Contact> members)
+        internal static int[,] WallMask(Grid f,List<Structure.Contact> members,bool[,] col)
         {
             double z=f.Input.Z;
             var mask=new int[f.Nx+1,f.Ny+1];
-            var col=new bool[f.Nx,f.Ny];
-            var end=new bool[f.Nx,f.Ny];
-            var rim=new bool[f.Nx,f.Ny];
-            var ring=new bool[f.Nx,f.Ny];
             if(f.Input.Recipe!=null)
             {
                 foreach(var guide in f.Input.Guides)
@@ -100,6 +96,16 @@ namespace SmartMesher
                 if(c.Column)MarkColumn(f,c.Trace,col);
                 if(c.IsWall)Trace(f,c.Trace,mask,(atBase?c.Z:c.BaseZ)>z?0:4);
             }
+            return mask;
+        }
+        void Inspect(Grid f,List<Structure.Contact> members,Action<Grid,int[,]> collect)
+        {
+            double z=f.Input.Z;
+            var col=new bool[f.Nx,f.Ny];
+            var mask=WallMask(f,members,col);
+            var end=new bool[f.Nx,f.Ny];
+            var rim=new bool[f.Nx,f.Ny];
+            var ring=new bool[f.Nx,f.Ny];
             // One or three occupied quadrants identify boundary corners. Two adjacent
             // quadrants identify a straight edge, including the edges of openings.
             for(int i=0;i<=f.Nx;i++)for(int j=0;j<=f.Ny;j++)
@@ -116,6 +122,7 @@ namespace SmartMesher
                     if(joint)end[u,v]=true;
                 }
             }
+            if(collect!=null)collect(f,mask);
             for(int i=0;i<f.Nx;i++)for(int j=0;j<f.Ny;j++)
                 if(f.Map[i,j]!=null && (end[i,j] || col[i,j]))
                     for(int u=Math.Max(0,i-1);u<=Math.Min(f.Nx-1,i+1);u++)

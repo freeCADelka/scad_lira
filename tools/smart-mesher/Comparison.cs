@@ -32,20 +32,21 @@ namespace SmartMesher
             string source=Path.Combine(dir,"original.lira.txt");
             Writer.Save(g.Input.Original,Dialect.Lira,source);
             File.WriteAllLines(Path.Combine(dir,"refinement.txt"),new[]{
-                "Smart Mesher 0.7.1",Numbers.F(g.Step),g.LocalMode?"local":g.Refine?"refine":"standard",
+                g.LocalRevision==1?"Smart Mesher 0.7":g.LocalRevision==2?"Smart Mesher 0.7.1":"Smart Mesher 0.8",Numbers.F(g.Step),g.LocalMode?"local":g.Refine?"refine":"standard",
                 Digest(source),Digest(Path.Combine(dir,"mesh.lira.txt"))});
         }
         internal static Grid Rebuild(string dir)
         {
             var settings=Path.Combine(dir,"refinement.txt");
-            Plan.Check(File.Exists(settings) && new FileInfo(settings).Length<500,"Select a 0.4 to 0.7.1 TXT export folder containing refinement.txt.");
+            Plan.Check(File.Exists(settings) && new FileInfo(settings).Length<500,"Select a 0.4 to 0.8 TXT export folder containing refinement.txt.");
             var lines=File.ReadAllLines(settings);
-            Plan.Check(lines.Length==5 && (lines[0]=="Smart Mesher 0.4" || lines[0]=="Smart Mesher 0.5" || lines[0]=="Smart Mesher 0.6" || lines[0]=="Smart Mesher 0.7" || lines[0]=="Smart Mesher 0.7.1") && new[]{"local","refine","standard"}.Contains(lines[2]),"Invalid refinement settings.");
+            Plan.Check(lines.Length==5 && (lines[0]=="Smart Mesher 0.4" || lines[0]=="Smart Mesher 0.5" || lines[0]=="Smart Mesher 0.6" || lines[0]=="Smart Mesher 0.7" || lines[0]=="Smart Mesher 0.7.1" || lines[0]=="Smart Mesher 0.8") && new[]{"local","refine","standard"}.Contains(lines[2]),"Invalid refinement settings.");
             var initial=Path.Combine(dir,"original.lira.txt");var mesh=Path.Combine(dir,"mesh.lira.txt");
             Plan.Check(lines[3]==Digest(initial) && lines[4]==Digest(mesh),"Export file hash changed. Re-export from the original.");
             var input=Plan.Import(Reader.Read(initial,Dialect.Lira));
             Plan.Check(input.Original.Loads.Count!=0,"Comparison requires applied loads.");
-            var g=Grid.Build(input,Numbers.D(lines[1]),lines[2]!="standard",lines[2]=="local",lines[0]=="Smart Mesher 0.7.1");
+            var g=Grid.Build(input,Numbers.D(lines[1]),lines[2]!="standard",lines[2]=="local",
+                lines[0]=="Smart Mesher 0.7.1" || lines[0]=="Smart Mesher 0.8",lines[0]=="Smart Mesher 0.8");
             Match(g.Result,Reader.Read(mesh,Dialect.Lira),"Rebuilt mesh");
             return g;
         }
@@ -93,7 +94,7 @@ namespace SmartMesher
         public static void Pair(Grid a,Grid b)
         {
             Match(a.Input.Original,b.Input.Original,"Original models");
-            Plan.Check(a.Refine==b.Refine && a.LocalMode==b.LocalMode,"Use the same refinement mode for both runs.");
+            Plan.Check(a.Refine==b.Refine && a.LocalRevision==b.LocalRevision,"Use the same refinement mode for both runs.");
             Plan.Check(a.Step>b.Step && a.AllCells.Count()<b.AllCells.Count(),"Choose the coarse result first and a genuinely finer slab mesh second.");
             var source=a.Input.Original;
             Plan.Check((long)(source.Nodes.Count*3+a.Members.Contacts.Count(c=>!c.IsWall)*6)*source.Cases.Count<=300000,

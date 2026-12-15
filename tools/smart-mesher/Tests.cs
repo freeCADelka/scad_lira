@@ -32,7 +32,7 @@ namespace SmartMesher
         {
             return Reader.Read(@"..\..\examples\plate.scad.txt",Dialect.Scad);
         }
-        static bool Incidence(Grid g)
+        static bool Incidence(Grid g,int holes=1)
         {
             var edges=new Dictionary<long,int>();
             foreach(var e in g.Result.Elements.Where(el=>el.Type==44))
@@ -45,7 +45,7 @@ namespace SmartMesher
                     int n;edges.TryGetValue(key,out n);edges[key]=n+1;
                 }
             }
-            return edges.Values.All(v=>v==1 || v==2) && g.Result.Nodes.Count-edges.Count+g.Cells.Count==0;
+            return edges.Values.All(v=>v==1 || v==2) && g.Result.Nodes.Count-edges.Count+g.Cells.Count==1-holes;
         }
         static Model Junction() {return Reader.Read("junction.lira.txt",Dialect.Lira);}
         static bool Touches(Model model,Element e,int n)
@@ -247,6 +247,51 @@ namespace SmartMesher
             gap.Elements.RemoveAt(g.Members.Contacts.First(c=>c.IsWall).First+2);
             Reject(()=>Plan.Import(gap),"Gap or overlap");
         }
+        static void JunctionChecks(string root)
+        {
+            string plan=File.ReadAllText("junctions.mesh");
+            var input=Plan.Parse(plan);
+            var prior=Grid.Build(input,.60,true,true,true,false);
+            var grid=Grid.Build(input,.60,true,true);
+            var study=grid.JunctionStudy;
+            Test(study.Gains==2 && study.ElementDelta==-798 && prior.Cells.Count==9429 && grid.Cells.Count==8631,
+                "Regrade two wall intersections with fewer elements");
+            Test(Near(grid.Area,281.7) && Near(grid.Rim,86.2) && Incidence(grid,2) && grid.Cells.All(c=>!c.Review) &&
+                grid.Cells.Where(c=>c.Support).All(c=>Near(c.MinAngle,90) && Near(c.MaxAngle,90)),
+                "Two holes, rectangular contacts and connected quads on a rotated plan");
+            string folder=Path.Combine(root,"joints");
+            Output.Export(grid,folder);
+            var sites=File.ReadLines(Path.Combine(folder,"junctions.csv")).Skip(1).Select(a=>a.Split(',')).ToArray();
+            Test(sites.All(r=>r.Length==11 && Numbers.D(r[7])<=Numbers.D(r[6])+1e-7 &&
+                Near(Numbers.D(r[7]),grid.Cells[int.Parse(r[8])-1].Ratio)) &&
+                new[]{"tee","cross"}.All(k=>sites.Count(r=>r[3]==k && r[9]=="improved" && Numbers.D(r[7])<1.34)==1) &&
+                sites.Single(r=>r[3]=="corner")[9]=="retained" && sites.Single(r=>r[3]=="footprint")[9]=="retained",
+                "Classify T, cross, corner and pier and locate their worst cells");
+            var edges=File.ReadLines(Path.Combine(folder,"edge-checks.csv")).Skip(1).Select(a=>a.Split(',')).ToArray();
+            Test(edges.Length==12 && edges.All(r=>r.Length==14 && Numbers.D(r[8])<=Numbers.D(r[7])+1e-7 &&
+                Near(Numbers.D(r[8]),grid.Cells[int.Parse(r[13])-1].Ratio) && Near(Numbers.D(r[10]),0) && r[12]=="0") &&
+                edges.Count(r=>Numbers.D(r[7])-Numbers.D(r[8])>1e-7)==11,"Protect every separate edge including openings");
+            var split=Grid.Build(input,.7,true,true);
+            split.JunctionStudy.Save(folder);
+            Test(split.JunctionStudy.Gains==1 && split.JunctionStudy.ElementDelta==124 &&
+                File.ReadLines(Path.Combine(folder,"junctions.csv")).Any(a=>a.Contains(",footprint,") && a.Contains(",improved,")) &&
+                File.ReadLines(Path.Combine(folder,"strip-trials.csv")).Any(a=>a.EndsWith(",element_budget")),
+                "Reject excess subdivision and improve the pier with a smaller trial");
+            var blocked=Plan.Parse(plan.Replace("6.2 ","6 ").Replace("14.2 ","14 "));
+            var keep=Grid.Build(blocked,.6,true,true);
+            var old=Grid.Build(blocked,.6,true,true,true,false);
+            keep.JunctionStudy.Save(folder);
+            Test(keep.JunctionStudy.Gains==0 && keep.JunctionStudy.Attempts<=6 &&
+                File.ReadLines(Path.Combine(folder,"strip-trials.csv")).Any(a=>a.EndsWith(",edge")) &&
+                old.Cells.Count==keep.Cells.Count && old.Result.Nodes.Count==keep.Result.Nodes.Count &&
+                keep.Result.Nodes.Zip(old.Result.Nodes,(a,b)=>a.SequenceEqual(b)).All(match=>match),
+                "Refuse a worse opening edge and restore the original mesh");
+            var seam=Grid.Build(Plan.Parse(Base+"wall 1 1 2 1\nwall 2 1 3 1"),.4,true,true);
+            seam.JunctionStudy.Save(folder);
+            Test(seam.JunctionStudy.Attempts==0 && File.ReadLines(Path.Combine(folder,"junctions.csv")).Count()==3,
+                "A straight seam does not create a junction");
+        }
+
         static void TipChecks(string root)
         {
             var p=Plan.Load("wall-tips.mesh","plan");
@@ -301,6 +346,26 @@ namespace SmartMesher
             string settings=Path.Combine(folder,"refinement.txt");
             var lines=File.ReadAllLines(settings);lines[0]="Smart Mesher 0.7";File.WriteAllLines(settings,lines);
             Test(SolvedMesh.Rebuild(folder).Applied==0,"Preserve the previous geometry when reading older solved runs");
+
+            model.Nodes.Add(new[]{6.0,0,-3});model.Nodes.Add(new[]{6.0,6,-3});
+            model.Elements.Add(new Element{Type=44,Property=2,Nodes=new[]{18,17,3,8}});
+            model.Elements.Add(new Element{Type=44,Property=2,Nodes=new[]{17,19,8,13}});
+            var walls=Plan.Import(model);
+            var joined=Grid.Build(walls,.6,true,true);
+            folder=Path.Combine(root,"loaded-tee");
+            Output.Export(joined,folder);
+            var rebuilt=SolvedMesh.Rebuild(folder);
+            Test(rebuilt.JunctionStudy!=null && rebuilt.Balance.Count==2 &&
+                File.ReadLines(Path.Combine(folder,"junctions.csv")).Single(a=>a.Contains(",tee,")).EndsWith(",below") &&
+                Audit.Compare(Reader.Read(Path.Combine(folder,"mesh.scad.txt"),Dialect.Scad),
+                    Reader.Read(Path.Combine(folder,"mesh.lira.txt"),Dialect.Lira)).State=="MATCH",
+                "Reconstruct a loaded T below the slab and balance the solver archives");
+            var older=Grid.Build(walls,.7,true,true,true,false);
+            folder=Path.Combine(root,"old-tee");
+            Output.Export(older,folder);
+            var historical=SolvedMesh.Rebuild(folder);
+            Test(historical.LocalRevision==2 && historical.JunctionStudy==null,"Rebuild 0.7.1 without regrading junctions");
+            Reject(()=>SolvedMesh.Pair(historical,rebuilt),"same refinement mode");
         }
 
         static void LocalChecks(string root)
@@ -609,6 +674,7 @@ namespace SmartMesher
                 LocalChecks(root);
                 SampleChecks(root);
                 TipChecks(root);
+                JunctionChecks(root);
                 ChoiceChecks(root);
                 Application.EnableVisualStyles();
                 using(var dialog=new CompareForm())
