@@ -1,0 +1,6 @@
+# Sloped pentagon in drawing axes, one 4 m wall. Use automatic direction.
+# Its long base and the wall have a local bearing of 36.86989765 degrees.
+frame 10 -7 3.2 12
+plate 3000000 .2 .28
+polygon 0 0 6.4 4.8 2.8 9.6 -1.24 8.32 -3.6 4.8
+wall -.2 3.6 3 6

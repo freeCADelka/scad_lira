@@ -33,6 +33,8 @@ namespace SmartMesher
         public double X,Y,Z,Angle;
         public string Recipe;
         public Boundary Outline;
+        public Paving Paved;
+        public Axes Direction;
         public readonly Structure Members=new Structure();
         public double Map(double u,double v){return Outline==null?v:Outline.Map(u,v);}
 
@@ -57,8 +59,9 @@ namespace SmartMesher
             double a=Angle*Math.PI/180, c=Math.Cos(a),s=Math.Sin(a);
             return new[]{X+c*u-s*v,Y+s*u+c*v,Z};
         }
-        public static Plan Parse(string text)
+        public static Plan Parse(string text,bool automatic=false)
         {
+            if(automatic && !text.Split('\n').Any(s=>s.TrimStart().StartsWith("contour ",StringComparison.OrdinalIgnoreCase)))return Axes.Choose(text);
             var p=new Plan {Recipe=text,Original=new Model{Title="Smart Mesher",Scheme=5}};
             bool frame=false;
             double[] polygon=null;
@@ -72,6 +75,11 @@ namespace SmartMesher
                 {
                     string kind=row[0].ToLowerInvariant();
                     var a=row.Skip(1).Select(Numbers.D).ToArray();
+                    if(kind=="contour" || kind=="void" || kind=="bearing")
+                    {
+                        if(p.Paved==null)p.Paved=new Paving();
+                        p.Paved.Add(kind,a);continue;
+                    }
                     if(kind=="polygon")
                     {
                         Check(polygon==null,"Specify only one polygon.");
@@ -113,6 +121,11 @@ namespace SmartMesher
                 }
                 catch(InvalidDataException ex){throw new InvalidDataException("Line "+line+" | "+ex.Message);}
             }
+            if(p.Paved!=null)
+            {
+                Check(polygon==null,"Use contour without polygon.");
+                p.Paved.Check(p);return p;
+            }
             if(polygon!=null)Polygon.Attach(p,polygon);
             else if(p.Outline!=null)((Envelope)p.Outline).Attach(p);
             Check(p.Tiles.Count>0 && p.Original.Properties.Count==1,"At least one slab and one plate property are required.");
@@ -128,12 +141,13 @@ namespace SmartMesher
             return p;
         }
 
-        public static Plan Load(string path,string mode)
+        public static Plan Load(string path,string mode,bool automatic=false)
         {
+            Check(!automatic || mode=="plan","Automatic direction is available for plan inputs only.");
             Check(new FileInfo(path).Length<=12*1024*1024,"Input exceeds 12 MiB.");
             switch(mode)
             {
-                case "plan": return Parse(File.ReadAllText(path));
+                case "plan": return Parse(File.ReadAllText(path),automatic);
                 case "scad": return Import(Reader.Read(path,Dialect.Scad));
                 case "lira": return Import(Reader.Read(path,Dialect.Lira));
                 default: throw new InvalidDataException("Select plan, scad or lira explicitly.");

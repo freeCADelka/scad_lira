@@ -23,6 +23,36 @@ namespace SmartMesher
             catch(InvalidDataException ex){Test(ex.Message.Contains(expected),"Refuse "+expected);return;}
             throw new Exception("Expected rejection: "+expected);
         }
+        static void AdaptiveChecks(string root)
+        {
+            var grid=Grid.Build(Plan.Parse("plate 1000 .2 .3\ncontour 0 0 6 0 6 6 0 6"),.3);
+            string start=Path.Combine(root,"adaptive0"),next=Path.Combine(root,"adaptive1");
+            Output.Export(grid,start);
+            string source=Path.Combine(start,"source.mesh"),mesh=Path.Combine(start,"mesh.lira.txt");
+            string moments=Path.Combine(root,"moments.csv");
+            string header="case,element,type,section_count,Mx,My,Mxy";
+            var records=grid.Cells.Select(q=>"3,"+q.Id+",44,1,"+(q.Id==190?"15":"2")+",1,0").ToArray();
+            string[] args={"adapt",source,mesh,mesh,moments,"1","3","2",next};
+            File.WriteAllLines(moments,new[]{header}.Concat(records.Skip(1)));
+            Reject(()=>Paving.Adapt(args),"Missing plate");
+            File.WriteAllLines(moments,new[]{header}.Concat(records).Concat(records.Take(1)));
+            Reject(()=>Paving.Adapt(args),"Repeated");
+            File.WriteAllLines(moments,new[]{header}.Concat(records));
+            var changed=Path.Combine(root,"wrong.mesh");
+            File.WriteAllText(changed,"plate 1000 .2 .3\ncontour 2 0 8 0 8 6 2 6");
+            args[1]=changed;Reject(()=>Paving.Adapt(args),"contour and previous");
+            args[1]=source;Paving.Adapt(args);
+            var refined=Reader.Read(Path.Combine(next,"mesh.lira.txt"),Dialect.Lira);
+            Test(refined.Elements.All(v=>v.Type==44) && refined.Elements.Count>400 && refined.Elements.Count<1600,
+                "Moment-driven local Q4 subdivision");
+            var log=File.ReadAllLines(Path.Combine(next,"adaptive.csv")).Skip(1).Select(l=>l.Split(',')).ToArray();
+            Test(log.Length==refined.Elements.Count && log.Count(l=>l[1]=="190" && l[5]=="1")==4 &&
+                log.Select(l=>l[1]).Distinct().Count()==400,"Adaptive provenance and marked cell split");
+            Test(File.Exists(Path.Combine(next,"rounded-review.csv")),"Adaptive solver precision audit");
+            Reject(()=>Paving.Adapt(args),"new output");
+            using(var form=new AdaptiveForm())Test(form.Controls.Count>=20,"Adaptive desktop controls");
+        }
+
         static void Bad(string extra,string reason)
         {
             Reject(()=>Grid.Build(Plan.Parse(Base+extra),.6),reason);
@@ -154,6 +184,8 @@ namespace SmartMesher
             var path=Path.Combine(root,"tower");
             Output.Export(g,path);
             Test(File.ReadAllLines(Path.Combine(path,"levels.csv")).Length==4 && File.ReadAllLines(Path.Combine(path,"level-balance.csv")).Length==17,"Per-floor reports");
+            var inspected=File.ReadLines(Path.Combine(path,"edge-inspection.csv")).Skip(1).Select(line=>line.Split(',')).GroupBy(r=>r[0]);
+            Test(inspected.Count()==3 && inspected.All(group=>group.First()[1]=="1"),"Restart edge ranking on each level");
             Test(Directory.GetFiles(path,"level-*.png").Length==3 && File.ReadAllLines(Path.Combine(path,"quality.csv")).Length==892,"One PNG per floor and one row per slab cell");
             Test(Audit.Compare(Reader.Read(Path.Combine(path,"mesh.scad.txt"),Dialect.Scad),Reader.Read(Path.Combine(path,"mesh.lira.txt"),Dialect.Lira)).State=="MATCH","Three-level text archive round trip");
             var broken=Levels();
@@ -228,6 +260,7 @@ namespace SmartMesher
             Reject(()=>SolvedMesh.Rebuild(coarseDir),"hash changed");
             var stack=Plan.Import(result);
             Test(stack.Members.Stacked,"Detect multiple wall rows");
+            Reject(()=>Grid.Build(stack,.6,repair:true),"nested wall rows");
             var same=Grid.Build(stack,.6);
             Test(same.Split==1 && same.Result.Nodes.Count==result.Nodes.Count && same.Result.Elements.Count==result.Elements.Count,"Identity subdivision of a refined stack");
             var nested=Grid.Build(Plan.Load(Path.Combine(coarseDir,"mesh.scad.txt"),"scad"),.20);
@@ -247,6 +280,307 @@ namespace SmartMesher
             gap.Elements.RemoveAt(g.Members.Contacts.First(c=>c.IsWall).First+2);
             Reject(()=>Plan.Import(gap),"Gap or overlap");
         }
+        static bool FixedEdges(Grid a,Grid b)
+        {
+            if(a.Result.Nodes.Count!=b.Result.Nodes.Count || a.Result.Elements.Count!=b.Result.Elements.Count ||
+                !a.Result.Elements.Zip(b.Result.Elements,(p,q)=>p.Nodes.SequenceEqual(q.Nodes)).All(ok=>ok))return false;
+            var locked=new HashSet<int>(Enumerable.Range(1,a.Input.Original.Nodes.Count));
+            foreach(var f in a.Floors)
+            {
+                foreach(var c in f.Cells.Where(c=>c.Support))
+                    locked.UnionWith(a.Result.Elements[c.Id-1].Nodes);
+                foreach(var r in EdgeRun.Scan(f,true))
+                {
+                    var indices=r.Face=="-U"?new[]{0,2}:r.Face=="+U"?new[]{1,3}:r.Face=="-V"?new[]{0,1}:new[]{2,3};
+                    foreach(var c in r.Cells)
+                        foreach(int k in indices)locked.Add(a.Result.Elements[c.Id-1].Nodes[k]);
+                }
+            }
+            return locked.All(id=>a.Result.Nodes[id-1].SequenceEqual(b.Result.Nodes[id-1]));
+        }
+        static void ImpactChecks(string root)
+        {
+            var token=System.Threading.CancellationToken.None;
+            var input=Plan.Load("repair-test.lira.txt","lira");
+            string dest=Path.Combine(root,"impact");
+            var pair=Series.Prepare(input,"0,60",true,true,dest,i=>{},token,impact:true);
+            pair.Validate(token);
+            Test(pair.Items.Count==2 && pair.Impact && pair.Moved==87 && pair.CanSolve && pair.Decision==null &&
+                pair.Items.All(item=>item.Cells==888 && item.Nodes==1192 && Near(item.Step,.6)) &&
+                File.ReadLines(Path.Combine(dest,"node-changes.csv")).Count()==88 &&
+                !File.Exists(Path.Combine(dest,"selection.md")),"Prepare a fixed-spacing pair without a convergence decision");
+            var a=SolvedMesh.Rebuild(pair.Items[0].Folder);
+            var b=SolvedMesh.Rebuild(pair.Items[1].Folder);
+            Test(FixedEdges(a,b) && a.Balance.Count==6 && b.LevelBalance.Count==6 &&
+                a.Members.Columns==4 && a.Members.Beams==1 && a.Members.Walls==1,"Pair protects all boundary and support nodes on the LIRA benchmark");
+            Reject(()=>RepairImpact.Check(b,a),"original mesh first");
+            Reject(()=>RepairImpact.Check(a,Grid.Build(input,.4,true,true,repair:true)),"same spacing");
+            Reject(()=>SolvedMesh.Pair(a,b),"same refinement mode");
+            int id=b.Cells.First(c=>c.Support).Id;
+            int k=b.Result.Elements[id-1].Nodes[0]-1;
+            var original=b.Result.Nodes[k];
+            b.Result.Nodes[k]=new[]{original[0]+.02,original[1],original[2]};
+            Reject(()=>RepairImpact.Check(a,b),"protected node");
+            b.Result.Nodes[k]=original;
+            var load=b.Result.Loads.First(l=>l.Kind==16);
+            double f=load.Value;
+            load.Value+=.001;
+            Reject(()=>RepairImpact.Check(a,b),"loads or restraints");
+            load.Value=f;
+            var element=b.Result.Elements[0];int first=element.Nodes[0];
+            element.Nodes[0]=element.Nodes[1];
+            Reject(()=>RepairImpact.Check(a,b),"topology");
+            element.Nodes[0]=first;
+            Test(RepairImpact.Check(a,b)==87,"Restored inputs reproduce all node changes");
+            string solver="FESolver.exe 2024.2.3.0";
+            string options="( 0/1; Test/ 28; 1 0 / 52; 0.001 /)";
+            Test(RepairImpact.Settings(options,solver)==RepairImpact.Settings(options.Replace("Test","Other"),solver) &&
+                RepairImpact.Settings(options,solver)!=RepairImpact.Settings(options.Replace("0.001","0.1"),solver) &&
+                RepairImpact.Settings(options,solver)!=RepairImpact.Settings(options,solver+"1"),
+                "Compare active solver settings and builds independently of model titles");
+            var listA=new[]{new Sample(1,"node",1,1,1,0,"DX","mm",-2),new Sample(1,"node",2,2,2,0,"DX","mm",5),
+                new Sample(1,"node",1,1,1,0,"DZ","mm",0)};
+            var listB=new[]{new Sample(1,"node",1,1,1,0,"DX","mm",-4),new Sample(1,"node",2,2,2,0,"DX","mm",6),
+                new Sample(1,"node",1,1,1,0,"DZ","mm",.005)};
+            var text=new StringWriter();
+            var summary=Comparison.Compare(listA,listB,input.Original,text,true);
+            var line=summary[1].Split(',');
+            Test(line[5]=="2" && line[6]=="5" && line[7]=="40" && line[10]=="-2" && line[11]=="-4" &&
+                text.ToString().Contains("after_minus_before") && text.ToString().Contains(",-2,-4,-2,2") && summary[2].Split(',')[7]=="",
+                "Report signed changes with the original peak and leave zero denominators blank");
+            var unchanged=Series.Prepare(Plan.Import(Beams()),".60",true,true,Path.Combine(root,"no-movement"),i=>{},token,impact:true);
+            Test(!unchanged.CanSolve && unchanged.Moved==0,"Avoid redundant solver runs for unchanged nodes");
+            Reject(()=>unchanged.Validate(token),"No nodes moved");
+            var plan=Series.Prepare(Plan.Load("edge-review.mesh","plan"),".50",false,false,Path.Combine(root,"plan-pair"),i=>{},token,impact:true);
+            Test(plan.Moved>0 && !plan.CanSolve && File.Exists(Path.Combine(plan.Folder,"repair.md")),"Allow plan-only before and after reports");
+            File.AppendAllText(Path.Combine(pair.Items[0].Folder,"mesh.lira.txt"),"\n");
+            Reject(()=>pair.Validate(token),"prepared series has changed");
+        }
+
+        static void ImpactScreens(string root)
+        {
+            using(var example=new ImpactForm())
+            {
+                example.ShowInTaskbar=false;example.StartPosition=FormStartPosition.Manual;
+                example.Location=new Point(-16000,-16000);example.Show();
+                var table=example.Controls.OfType<DataGridView>().Single();
+                var filter=example.Controls.OfType<ComboBox>().Single();
+                Test(table.Rows.Count==27 && Near((double)table.Rows[2].Cells[6].Value,.00010196786481514453),"Load all groups of the embedded LIRA benchmark");
+                filter.SelectedIndex=1;
+                Test(table.Rows.Count==9 && table.Rows.Cast<DataGridViewRow>().All(row=>row.Cells[0].Value.ToString()=="1"),"Limit the sample table to one load case");
+                table.CurrentCell=table.Rows[2].Cells[6];
+                var detail=example.Controls["SignedChange"];
+                Test(detail.Text.Contains(Ui.F("{0:G7}",.00010196786481514453)) && detail.Text.EndsWith(" 3"),
+                    "Match signed difference and node to selected row");
+                Capture(example,Ui.Russian?"impact-ru":"impact");
+                filter.SelectedIndex=3;
+                Test(table.Rows.Count==9 && table.Rows[0].Cells[0].Value.ToString()=="3","Switch the displayed result case");
+                filter.SelectedIndex=0;
+                Test(table.Rows.Count==27,"Restore every original result group");
+            }
+            var p=Plan.Load("repair-test.lira.txt","lira");
+            var batch=Series.Prepare(p,".6",true,true,Path.Combine(root,Ui.Russian?"pair-ui-ru":"pair-ui"),
+                i=>{},System.Threading.CancellationToken.None,impact:true);
+            using(var form=new SeriesForm(Grid.Build(p,.6,true,true)))
+            {
+                form.ShowInTaskbar=false;form.StartPosition=FormStartPosition.Manual;
+                form.Location=new Point(-16000,-16000);form.Show();
+                form.Display(batch);
+                var toggle=form.Controls.OfType<CheckBox>().Single();
+                var field=form.Controls.OfType<TextBox>().Single(b=>!b.ReadOnly);
+                var table=form.Controls.OfType<DataGridView>().Single();
+                Test(toggle.Checked && table.Rows.Count==2 && table.Rows[1].Cells[0].Value.ToString()==Ui.T("After") &&
+                    !form.Controls.OfType<NumericUpDown>().Single().Visible,"Use the impact table without a convergence limit");
+                Capture(form,Ui.Russian?"pair-ru":"pair");
+                toggle.Checked=false;
+                Test(table.Rows.Count==0 && Series.Parse(field.Text).Length==3,"Discard the previous pair and restore the original series steps");
+            }
+        }
+
+        static void DirectionChecks(string root)
+        {
+            var profile=Plan.Load("bearing.mesh","plan",true);
+            Test(Near(profile.Angle,48.869897645844) && Near(profile.Direction.Offset,36.869897645844) &&
+                profile.Direction.Error<5e-8 && profile.Recipe==File.ReadAllText("bearing.mesh"),
+                "Derive a polygon axis relative to its drawing frame and retain the original text");
+            Test(profile.Guides.Count==1 && Near(profile.Guides[0].L,2) && Near(profile.Guides[0].R,6) && Near(profile.Guides[0].B,3),
+                "Transform the wall and outline with the same basis");
+            var straight=Grid.Build(profile,.5,true,true);
+            var fixedMesh=Grid.Build(profile,.5,true,true,repair:true);
+            Test(!fixedMesh.Repair.RolledBack && fixedMesh.Repair.After<=4 && fixedMesh.Repair.Steered>0 &&
+                Near(fixedMesh.Area,53.6) && FixedEdges(straight,fixedMesh) && Incidence(fixedMesh,0),
+                "Preserve the sloped pentagon through local corner alignment");
+            var frame=new Plan{X=10,Y=-7,Z=3.2,Angle=12};
+            var coords=new[]{0,0,6.4,4.8,2.8,9.6,-1.24,8.32,-3.6,4.8,-.2,3.6,3,6};
+            for(int i=0;i<coords.Length;i+=2)
+            {
+                var point=frame.World(coords[i],coords[i+1]);
+                Test(fixedMesh.Result.Nodes.Any(n=>n.Zip(point,Near).All(eq=>eq)),"Recover world vertex or wall end "+i/2);
+            }
+            var output=Path.Combine(root,"bearing-pair");
+            var series=Series.Prepare(profile,"0.50",true,true,output,i=>{},System.Threading.CancellationToken.None,impact:true);
+            Test(series.Moved==fixedMesh.Repair.Moved && series.Items.Last().Cells==fixedMesh.Cells.Count &&
+                File.ReadAllText(Path.Combine(output,"after","source.mesh"))==profile.Recipe,
+                "Rebuild the selected basis for both members of the comparison");
+            var corners=File.ReadLines(Path.Combine(output,"after","corners.csv")).Skip(1).ToArray();
+            Test(corners.Length==5 && File.ReadLines(Path.Combine(output,"after","direction.csv")).Last().StartsWith("polygon_returns,") &&
+                File.ReadLines(Path.Combine(output,"after","edge-repair.csv")).Skip(1).Sum(r=>int.Parse(r.Split(',')[6]))==series.Moved,
+                "Report actual turns and count each displaced node once");
+            var tall=Plan.Parse("plate 3000000 .2 .3\npolygon 0 0 4 0 4 10 0 10\nopening 1 4 3 6\ncolumn 1 2 .6 .4",true);
+            Test(Near(tall.Angle,90) && Near(tall.Guides[0].R-tall.Guides[0].L,.4) &&
+                Near(tall.Guides[0].T-tall.Guides[0].B,.6) && Near(Grid.Build(tall,.4).Area,36),
+                "Choose the longer orthogonal direction and swap pier dimensions without rotating the building");
+            Reject(()=>Plan.Parse(profile.Recipe+"column 2 3 .5 .5",true),"wall must follow");
+            Reject(()=>Plan.Parse(profile.Recipe+"slab 0 0 1 1",true),"wall must follow");
+            Reject(()=>Plan.Load("repair-test.lira.txt","lira",true),"plan inputs only");
+            var steep=Plan.Load("steep.mesh","plan",true);
+            var high=Grid.Build(steep,.58,true,true,repair:true);
+            Test(high.Repair.FirstPass==142 && high.Repair.After<=64 && !high.Repair.RolledBack &&
+                high.Cells.All(c=>!c.Support || !c.Review) && Incidence(high),
+                "Correct opposing 29 degree facets while protecting an opening and two piers");
+            var highDir=Path.Combine(root,"steep");
+            Output.Export(high,highDir);
+            var turns=File.ReadLines(Path.Combine(highDir,"corners.csv")).Skip(1).Select(a=>a.Split(',')).ToArray();
+            Test(turns.Length==10 && turns.Count(row=>Near(Numbers.D(row[4]),270))==4 &&
+                turns.All(row=>int.Parse(row[7])>=int.Parse(row[8])),"Measure all exterior and opening corners exactly once");
+            var bay=Plan.Load("edge-bays.mesh","plan",true);
+            var first=Grid.Build(Plan.Load("edge-bays.mesh","plan"),.60,true,true,repair:true);
+            var after=Grid.Build(bay,.60,true,true,repair:true);
+            Test(Near(after.Input.Angle,17) && after.Repair.FirstPass==first.Repair.After && after.Repair.After<=10 &&
+                FixedEdges(first,after) && Near(first.Area,after.Area) && Near(first.Rim,after.Rim) && Incidence(after,2),
+                "Keep two openings and all four piers while clearing residual corner warnings");
+            Test(after.Cells.All(c=>c.Scaled>0 && (!c.Review || first.Cells[c.Id-1].Review) &&
+                Near(Geometry.Measure(after.Result,after.Result.Elements[c.Id-1])[0],c.Area)),
+                "Do not move a warning into a clear span cell or invert a corner");
+            Test(after.Cells.Max(c=>c.Ratio)<=first.Cells.Max(c=>c.Ratio)+1e-7 &&
+                after.Cells.Min(c=>c.Scaled)>=first.Cells.Min(c=>c.Scaled)-1e-7,
+                "Keep the global worst aspect ratio and scaled Jacobian within the previous envelope");
+        }
+
+        static void RepairChecks(string root)
+        {
+            var profile=Plan.Load("edge-review.mesh","plan");
+            var old=Grid.Build(profile,.5);
+            var fixedMesh=Grid.Build(profile,.5,repair:true);
+            Test(old.Repair==null && !fixedMesh.Repair.RolledBack && fixedMesh.Repair.Before==18 &&
+                fixedMesh.Repair.After==8 && fixedMesh.Repair.Changed==1 && fixedMesh.Repair.Moved>0,
+                "Fewer flagged boundary cells on the sloping profile");
+            Test(FixedEdges(old,fixedMesh) && Near(old.Area,fixedMesh.Area) && Near(old.Rim,fixedMesh.Rim) && Incidence(fixedMesh,0) &&
+                fixedMesh.Cells.All(c=>c.Scaled>0 && (!c.Review || old.Cells[c.Id-1].Review)),
+                "Keep every boundary vertex, orientation, incidence and previously clear cell");
+            var edge=EdgeRun.Ranked(fixedMesh).Single(r=>r.Face=="+V");
+            Test(fixedMesh.Repair.Previous(edge).Flags==16 && edge.Quality.Flags==6 &&
+                Near(fixedMesh.Repair.Previous(edge).Angle,edge.Quality.Angle),
+                "Compare a repaired run by face and FE, including residual corner warnings");
+            var lower=Grid.Build(Plan.Parse("plate 3000000 .2 .3\noutline 0 1 3 0 6 1 6 6 0 6"),.5,repair:true);
+            Test(lower.Repair.Changed>0 && lower.Repair.After<lower.Repair.Before && Near(lower.Area,33),
+                "Reverse the correction direction on the lower chain");
+            var p=Plan.Load("local.mesh","plan");
+            var a=Grid.Build(p,.6,true,true);
+            var b=Grid.Build(p,.6,true,true,repair:true);
+            Test(b.Repair.Changed>=4 && b.Repair.After==0 && Incidence(b) && FixedEdges(a,b) && a.Applied==b.Applied &&
+                b.Cells.All(c=>Near(c.Area,Geometry.Measure(b.Result,b.Result.Elements[c.Id-1])[0])),
+                "Preserve the opening, column patches and element areas on the rectangular example");
+            Test(EdgeRun.Scan(b).Zip(EdgeRun.Scan(a),(x,y)=>x.Quality.Angle<=3.000001 && x.Quality.Ratio<=y.Quality.Ratio+1e-7 &&
+                Near(x.Length,y.Length)).All(ok=>ok) && new Priority(b).Rim.Ratio<new Priority(a).Rim.Ratio,
+                "A straight-edge taper stays under three degrees and lowers the worst ratio");
+            string folder=Path.Combine(root,"outer-and-inner");
+            Output.Export(b,folder);
+            var audit=File.ReadLines(Path.Combine(folder,"edge-repair.csv")).Skip(1).Select(line=>line.Split(',')).ToArray();
+            Test(audit.Length==8 && audit.All(row=>row.Length==17) && audit.Count(row=>row[5]=="improved")==b.Repair.Changed &&
+                audit.Where(row=>row[5]=="improved").All(row=>Numbers.D(row[16])<Numbers.D(row[15]) &&
+                    Numbers.D(row[10])<=Numbers.D(row[9])-.01+1e-7) &&
+                audit.Any(row=>row[5]=="improved" && Numbers.D(row[2])>0 && Numbers.D(row[2])<12),
+                "Report accepted changes around the opening and the outer rim");
+            var joint=Plan.Load("junctions.mesh","plan");
+            var before=Grid.Build(joint,.6,true,true);
+            var after=Grid.Build(joint,.6,true,true,repair:true);
+            Test(after.Repair.Changed>0 && after.JunctionStudy.Gains==before.JunctionStudy.Gains && FixedEdges(before,after) &&
+                after.Cells.All(c=>c.Scaled>0 && Near(c.Area,Geometry.Measure(after.Result,after.Result.Elements[c.Id-1])[0])),
+                "Protect all rotated wall junctions and pier cells after perimeter repair");
+            var plan=Plan.Load("edge-bays.mesh","plan");
+            var original=Grid.Build(plan,.6,true,true);
+            var bays=Grid.Build(plan,.6,true,true,repair:true);
+            Test(bays.Repair.Before==156 && bays.Repair.After<=34 && bays.Repair.Changed>=1 &&
+                bays.Cells.Count(c=>c.Review)<original.Cells.Count(c=>c.Review),
+                "Adapt the return depth and back off at tight stations on the large sloping perimeter");
+            Test(Incidence(bays,2) && Near(bays.Area,328) && FixedEdges(original,bays) &&
+                bays.Cells.All(c=>c.Scaled>0 && (!c.Review || original.Cells[c.Id-1].Review)),
+                "Recessed slab keeps two voids, four piers and all three wall junctions");
+            var slope=EdgeRun.Ranked(bays).Single(e=>e.Face=="+V" && Near(e.Line,15));
+            Test(slope.Quality.Flags<=24 && slope.Cells.Average(c=>Math.Max(90-c.MinAngle,c.MaxAngle-90))<12 &&
+                bays.Cells.Count(c=>c.Review)<=518 && bays.Cells.Max(c=>c.Ratio)<1.87,
+                "Coordinate adjacent columns on inclined edges without excessive span distortion");
+            Test(RepairImpact.Check(original,bays)==bays.Repair.Moved && bays.Cells.Where(c=>c.Support).All(
+                c=>Near(c.Area,original.Cells[c.Id-1].Area) && Near(c.MinAngle,original.Cells[c.Id-1].MinAngle)),
+                "Protect all contact cells while releasing remote projections of guide stations");
+            string checkedPath=Path.Combine(root,"adaptive-edge");
+            Output.Export(bays,checkedPath);
+            var ordered=EdgeRun.Warnings(EdgeRun.Ranked(bays)).ToArray();
+            var warnings=File.ReadLines(Path.Combine(checkedPath,"edge-warnings.csv")).Skip(1).Select(r=>r.Split(',')).ToArray();
+            Test(warnings.Length==bays.Repair.After && warnings.Select(r=>r[4]).Distinct().Count()==bays.Repair.After &&
+                warnings.Select((r,i)=>int.Parse(r[1])==i+1 && int.Parse(r[2])==ordered[i].Edge+1 &&
+                int.Parse(r[4])==ordered[i].Cell.Id && r[5]=="angle").All(b1=>b1),
+                "List every flagged perimeter FE once in exact navigation order");
+            Test(warnings.All(r=>{
+                var c=bays.Cells[int.Parse(r[4])-1];
+                var center=plan.World(c.Points().Average(p1=>p1[0]),c.Points().Average(p1=>p1[1]));
+                return Near(Numbers.D(r[6]),center[0]) && Near(Numbers.D(r[7]),center[1]) &&
+                    Near(Numbers.D(r[8]),c.MinAngle) && Near(Numbers.D(r[11]),c.Scaled);
+            }),"Export global positions and element shape measures on a rotated plan");
+            Test(File.ReadLines(Path.Combine(folder,"edge-warnings.csv")).Count()==1,"An unflagged floor exports only the warning header");
+            var twin=Plan.Parse("plate 3000000 .2 .3\noutline 0 1.4 4 0 8 1.4 8 7 4 8.4 0 7\ncolumn 4 4 .5 .5");
+            var twinBase=Grid.Build(twin,.45,true,true);
+            var twinFix=Grid.Build(twin,.45,true,true,repair:true);
+            Test(twinFix.Repair.After<twinFix.Repair.Before && !twinFix.Repair.RolledBack && FixedEdges(twinBase,twinFix) && Incidence(twinFix,0) &&
+                twinFix.Cells.All(c=>c.Scaled>0 && (!c.Review || twinBase.Cells[c.Id-1].Review)),
+                "Protect opposing mapped edges and an interior column");
+            var quality=new Priority(bays);
+            quality.Rim.Flags++;
+            Reject(()=>Perimeter.Verify(new Priority(bays),quality),"final zone checks");
+            var protectedCells=new Priority(bays);
+            protectedCells.Columns.Ratio+=.1;
+            Reject(()=>Perimeter.Verify(new Priority(bays),protectedCells),"protected contact");
+            var locked=Grid.Build(Plan.Parse(Base+"wall 0 0 4 0\nwall 0 3 4 3\nwall 0 0 0 3\nwall 4 0 4 3"),.4,true,true,repair:true);
+            Test(locked.Repair.Moved==0 && !locked.Repair.RolledBack,"Closed wall supports keep a locked perimeter");
+            var series=Series.Prepare(profile,"0.50 0.35",false,false,Path.Combine(root,"edge-series"),
+                i=>{},System.Threading.CancellationToken.None,true);
+            Test(series.Items.All(item=>File.Exists(Path.Combine(item.Folder,"edge-repair.csv"))),
+                "Apply the requested repair independently to each mesh of a series");
+        }
+
+        static void EdgeChecks(string root)
+        {
+            var mesh=Grid.Build(Plan.Load("junctions.mesh","plan"),.6,true,true);
+            var list=EdgeRun.Ranked(mesh);
+            Test(list.Length==12 && list.All(r=>r.Worst.Border && r.Cells.Count==r.Quality.Count &&
+                Near(r.Quality.Ratio,r.Cells.Max(c=>c.Ratio))) && list.SelectMany(r=>r.Cells).Distinct().Count()==mesh.Cells.Count(c=>c.Border),
+                "Inspector covers all exterior and opening cells exactly by exposed runs");
+            Test(list.All(r=>r.Severity<=list[0].Severity+1e-8) && list.GroupBy(r=>r.Face).All(group=>group.Count()==3),
+                "Rank the worst perimeter run first and keep all four directions");
+            var faceted=Grid.Build(Plan.Load("edge-review.mesh","plan"),.5);
+            var runs=EdgeRun.Ranked(faceted);
+            var top=runs.Single(r=>r.Face=="+V");
+            Test(Near(runs.Sum(r=>r.Length),faceted.Rim) && Near(top.Length,2*Math.Sqrt(10)) &&
+                Near(list.Sum(r=>r.Length),mesh.Rim),"Sum physical lengths on sloping boundaries and cutouts");
+            string dest=Path.Combine(root,"inspect-profile");
+            Output.Export(faceted,dest);
+            var report=File.ReadLines(Path.Combine(dest,"edge-inspection.csv")).Skip(1).Select(a=>a.Split(',')).ToArray();
+            Test(report.Length==runs.Length && report.Select((r,i)=>r.Length==15 && int.Parse(r[1])==i+1 &&
+                int.Parse(r[14])==runs[i].WorstId && Near(Numbers.D(r[6]),runs[i].Length)).All(b=>b) &&
+                report.Single(r=>r[2]=="+V")[13]=="angle","The report uses the same ranked cells as the viewer without local grading");
+            Test(runs[0].Quality.Flags>0 && top.Quality.Angle>15 && top.WorstId==top.Quality.AngleId,
+                "The angle limit can drive inspection on a sloping outline");
+            using(var bitmap=new Bitmap(620,620))
+            using(var ctx=Graphics.FromImage(bitmap))
+            {
+                ctx.Clear(Color.White);
+                top.Draw(ctx,x=>(float)(10+100*x),y=>(float)(610-100*y));
+                Test(bitmap.GetPixel(310,10).R>150 && bitmap.GetPixel(310,10).G<110 &&
+                    bitmap.GetPixel(310,110).ToArgb()==Color.White.ToArgb(),"Overlay follows the actual roof profile");
+            }
+        }
+
         static void JunctionChecks(string root)
         {
             string plan=File.ReadAllText("junctions.mesh");
@@ -334,6 +668,19 @@ namespace SmartMesher
             var g=Grid.Build(input,.6,true,true);
             Test(g.Applied==1 && g.Balance.Count==2 && g.Result.Nodes.Take(17).Zip(model.Nodes,(a,b)=>a.SequenceEqual(b)).All(t=>t),
                 "Loaded wall tip preserves source IDs and balances distributed loads");
+            var repaired=Grid.Build(input,.4,true,true,repair:true);
+            var unrepaired=Grid.Build(input,.4,true,true);
+            Test(repaired.Repair.Moved>0 && !repaired.Repair.RolledBack && FixedEdges(unrepaired,repaired) &&
+                repaired.Balance.Count==2 && repaired.LevelBalance.Count==2,
+                "Repair a loaded slab without moving its wall connection or original nodes");
+            var repairedFolder=Path.Combine(root,"loaded-repair");
+            Output.Export(repaired,repairedFolder);
+            var again=SolvedMesh.Rebuild(repairedFolder);
+            Test(again.Repair!=null && again.Repair.Moved==repaired.Repair.Moved &&
+                Audit.Compare(Reader.Read(Path.Combine(repairedFolder,"mesh.scad.txt"),Dialect.Scad),
+                    Reader.Read(Path.Combine(repairedFolder,"mesh.lira.txt"),Dialect.Lira)).State=="MATCH",
+                "Rebuild a 0.9 repaired export and compare both static archives");
+            Reject(()=>SolvedMesh.Pair(g,again),"same refinement mode");
             var folder=Path.Combine(root,"tip");
             Output.Export(g,folder);
             Test(SolvedMesh.Rebuild(folder).Applied==1 &&
@@ -534,7 +881,7 @@ namespace SmartMesher
             // Keep the machine-specific export directory out of documentation images.
             if(window is SeriesForm)
             {
-                window.Controls.OfType<TextBox>().Single(t=>t.ReadOnly).Text="Mesh-series";
+                window.Controls.OfType<TextBox>().Single(t=>t.ReadOnly).Text=window.Controls.OfType<CheckBox>().Single().Checked?"Repair-pair":"Mesh-series";
                 window.ActiveControl=window.Controls.OfType<DataGridView>().Single();
             }
             window.ShowInTaskbar=false;window.StartPosition=FormStartPosition.Manual;
@@ -562,7 +909,13 @@ namespace SmartMesher
                     var view=controls.OfType<Viewport>().Single();
                     var grid=form.Current;
                     levels.SelectedIndex=3;
+                    var check=controls.OfType<Button>().Single(b=>b.Name=="InspectEdges");
+                    check.PerformClick();
+                    var before=view.Run;
                     button.PerformClick();
+                    Test(view.Run==before && check.Text=="Закрыть проверку" &&
+                        form.Controls.Find("ZoomEdge",true).Single().Text=="К элементу","Translate edge controls without losing the selection");
+                    Capture(form,"edge-ru");
                     Test(Ui.Russian && button.Text=="RU → EN" && controls.Any(c=>c.Text=="Построить сетку"),"Russian UI switch");
                     Test(grid==form.Current && levels.SelectedIndex==3 && !view.AssemblyMode && view.Level==2,"Language preserves model and floor");
                     Ui.Russian=false;Ui.Load();
@@ -571,6 +924,64 @@ namespace SmartMesher
                     Test(Ui.Diagnostic("Wall 27 must share an entire source edge with the slab.").StartsWith("Стена 27"),"Russian diagnostics keep member IDs");
                     levels.SelectedIndex=0;
                     Capture(form,"desktop-ru");
+                    controls.OfType<Button>().Single(b=>b.Text=="План").PerformClick();
+                    var repair=(CheckBox)form.Controls.Find("RepairEdges",true).Single();
+                    var auto=(CheckBox)form.Controls.Find("AutoDirection",true).Single();
+                    Test(auto.Visible && auto.Checked && auto.Text.Contains("Автовыбор") && !repair.Enabled,
+                        "Enable automatic direction on plans with the local corner pass");
+                    auto.Checked=false;
+                    Test(form.Current==null && repair.Enabled,"Return to manual repair without stale results");
+                    var editor=controls.OfType<TextBox>().Single(b=>b.Multiline);
+                    editor.Text=File.ReadAllText("edge-review.mesh").Replace("\r","").Replace("\n",Environment.NewLine);
+                    controls.OfType<TextBox>().Single(b=>!b.Multiline).Text="0,50";
+                    repair.Checked=true;
+                    Test(form.Current==null && repair.Text.Contains("проёмов"),"Repair option invalidates the previous model in the localized viewer");
+                    controls.OfType<Button>().Single(b=>b.Text=="Построить сетку").PerformClick();
+                    Test(form.Current.Repair.After==8 && controls.OfType<Label>().Any(l=>l.Text.Contains("18 → 8")),
+                        "Show unique boundary warnings before and after repair");
+                    check.PerformClick();
+                    Test(controls.OfType<Label>().Any(l=>l.Text.Contains("16 → 6")),"Show warnings on the selected run in Russian");
+                    Capture(form,"repair-ru");
+                    var jump=(Button)form.Controls.Find("NextWarning",true).Single();
+                    var order=EdgeRun.Warnings(EdgeRun.Ranked(form.Current)).Select(w=>w.Cell.Id).ToArray();
+                    jump.PerformClick();
+                    Test(view.Run.Selected!=null && view.Run.Highlighted.Id==order[0] &&
+                        jump.Text.Contains("замечание"),"Jump to the first unique flagged element in Russian");
+                    form.StepWarning(-1);
+                    Test(view.Run.Highlighted.Id==order.Last(),"Previous warning wraps to the last element");
+                    var seen=new List<int>();
+                    for(int i=0;i<order.Length;i++){jump.PerformClick();seen.Add(view.Run.Highlighted.Id);}
+                    Test(seen.SequenceEqual(order),"Navigate every flagged cell once, including corners");
+                    jump.PerformClick();jump.PerformClick();
+                    Capture(form,"warning-ru");
+                    button.PerformClick();
+                    Test(view.Run.Highlighted.Id==order[1] && jump.Text.Contains("Next flagged"),"Keep the chosen warning on language switch");
+                    Capture(form,"warning");
+                    button.PerformClick();
+                    ((Button)form.Controls.Find("NextEdge",true).Single()).PerformClick();
+                    ((Button)form.Controls.Find("PreviousEdge",true).Single()).PerformClick();
+                    Test(view.Run.Selected==null && view.Run.Highlighted==view.Run.Worst,"Restore the worst FE when selecting an edge");
+                    ImpactScreens(root);
+                    button.PerformClick();
+                    Test(view.Run!=null && controls.OfType<Label>().Any(l=>l.Text.Contains("Flags 16 → 6")),
+                        "Refresh the before and after line on language switch");
+                    Capture(form,"repair-plan");
+                    auto.Checked=true;
+                    editor.Text=File.ReadAllText("bearing.mesh").Replace("\r","").Replace("\n",Environment.NewLine);
+                    controls.OfType<Button>().Single(b=>b.Text=="Build mesh").PerformClick();
+                    Test(form.Current.Input.Direction!=null && controls.OfType<Label>().Any(l=>l.Text.Contains("48.87")),
+                        "Display automatic global direction in the English inspector");
+                    Capture(form,"bearing");
+                    button.PerformClick();
+                    Test(controls.OfType<Label>().Any(l=>l.Text.Contains("48,87")) && form.Current.Repair.After<=4,
+                        "Keep automatic bearing and result visible in Russian");
+                    Capture(form,"bearing-ru");
+                    form.UseLevels();
+                    Test(!auto.Visible && form.Current.Input.Direction==null && repair.Enabled &&
+                        form.Current.Floors.Count==3,"Keep the original TXT workflow when leaving automatic plan mode");
+                    button.PerformClick();
+                    ImpactScreens(root);
+                    button.PerformClick();
                     using(var dialog=new CompareForm())
                     {
                         dialog.ShowExample();
@@ -592,7 +1003,6 @@ namespace SmartMesher
                         Test(!series.Controls.OfType<Button>().Single(b=>b.Text.Contains("ЛИРА")).Enabled,"Step edits invalidate prepared solver job");
                     }
                     controls.OfType<Button>().Single(b=>b.Text=="План").PerformClick();
-                    var editor=controls.OfType<TextBox>().Single(t=>t.Multiline);
                     editor.AppendText("\r\n# 3,5 м");
                     string text=editor.Text;
                     button.PerformClick();
@@ -615,6 +1025,21 @@ namespace SmartMesher
             Directory.CreateDirectory(root);
             try
             {
+                AdaptiveChecks(root);
+                var wing=Plan.Load("wings.mesh","plan");
+                var paved=Grid.Build(wing,.3);
+                Test(Near(paved.Area,142.002) && paved.Cells.All(tile=>tile.Area>0 && tile.Scaled>0) &&
+                    paved.Result.Elements.All(elt=>elt.Type==44),"Native cap, skewed opening and positive quad Jacobians");
+                Test(paved.Cells.Any(tile=>tile.Support) && paved.Cells.Any(tile=>tile.Border && !tile.Support) &&
+                    Near(EdgeRun.Scan(paved).Sum(edgeItem=>edgeItem.Length),paved.Rim),"Paved boundary coverage and bearing classification");
+                var pavedAgain=Grid.Build(wing,.3);
+                Test(pavedAgain.Result.Nodes.SelectMany(coord=>coord).SequenceEqual(paved.Result.Nodes.SelectMany(coord=>coord)),"Repeatable paving");
+                var rectangular=Grid.Build(Plan.Parse("plate 1000 .2 .2\ncontour 0 0 8 0 8 5 0 5\nvoid 2 2 4 2 4 3 2 3"),.25);
+                Test(rectangular.Cells.Where(tile=>tile.Corners.Any(coord=>Near(coord[0],2)&&Near(coord[1],2))).Max(tile=>tile.Area)<.25*.25*.8,
+                    "Opening corners automatically receive shorter intervals");
+                Reject(()=>Plan.Parse("plate 1000 .2 .2\ncontour 0 0 4 4 4 0 0 4"),"Crossing");
+                Test(Near(MomentTrend.Principal(3,-1,0),3) && Near(MomentTrend.Principal(1,1,2),3) &&
+                    Near(MomentTrend.Change(100,96),4) && double.IsInfinity(MomentTrend.Change(0,1)),"Rotated principal moments and zero baseline");
                 var g=Grid.Build(Plan.Load("courtyard.mesh","plan"),.6);
                 Test(Near(g.Area,189) && Near(g.Rim,72),"Net area and total boundary length");
                 Test(Incidence(g),"Annulus topology and edge incidence");
@@ -675,6 +1100,10 @@ namespace SmartMesher
                 SampleChecks(root);
                 TipChecks(root);
                 JunctionChecks(root);
+                EdgeChecks(root);
+                RepairChecks(root);
+                DirectionChecks(root);
+                ImpactChecks(root);
                 ChoiceChecks(root);
                 Application.EnableVisualStyles();
                 using(var dialog=new CompareForm())
@@ -732,6 +1161,47 @@ namespace SmartMesher
                     var buttons=form.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<Button>()).ToArray();
                     buttons.Single(btn=>btn.Text=="Plan").PerformClick();
                     Test(form.Current!=null && Near(form.Current.Area,210.6) && form.Current.Applied==2 && !box.Visible,"Switch to the editable polygon example");
+                    var inspect=buttons.Single(btn=>btn.Name=="InspectEdges");
+                    var next=(Button)form.Controls.Find("NextEdge",true).Single();
+                    var prev=(Button)form.Controls.Find("PreviousEdge",true).Single();
+                    var zoom=(Button)form.Controls.Find("ZoomEdge",true).Single();
+                    int normalHeight=viewport.Height;
+                    inspect.PerformClick();
+                    var first=viewport.Run;
+                    Test(first!=null && next.Visible && viewport.Height<normalHeight,"Open boundary inspection on the active plan");
+                    next.PerformClick();
+                    Test(first!=viewport.Run,"Step to the next edge");
+                    prev.PerformClick();
+                    Test(first==viewport.Run,"Restore the preceding edge");
+                    var corner=form.Current.Map[0,0];
+                    viewport.PickEdge(corner);
+                    var side=viewport.Run;
+                    viewport.PickEdge(corner);
+                    Test(viewport.Run!=side && side.Cells.Contains(corner) && viewport.Run.Cells.Contains(corner),"Cycle through both faces at a corner");
+                    viewport.PickEdge(form.Current.Cells.First(c=>c.Border && c.Shape.L>7 && c.Shape.R<11 && c.Shape.B>3 && c.Shape.T<9));
+                    Test(viewport.Run.Line>0 && viewport.Run.Line<12,"Pick the edge of the opening");
+                    Capture(form,"edge-plan");
+                    var picked=viewport.Run;
+                    zoom.PerformClick();
+                    Capture(form,"edge-zoom");
+                    using(var sample=new Bitmap(viewport.Width,viewport.Height))
+                    {
+                        viewport.DrawToBitmap(sample,viewport.ClientRectangle);
+                        Test(viewport.Run==picked && sample.GetPixel(sample.Width/2,sample.Height/2).R>246 &&
+                            sample.GetPixel(sample.Width/2,sample.Height/2).B<90,"Zoom to the highlighted finite element");
+                    }
+                    inspect.PerformClick();
+                    Test(viewport.Run==null && normalHeight==viewport.Height && !next.Visible,"Close inspector and restore the whole plan");
+                    inspect.PerformClick();
+                    form.UseLevels();
+                    Test(viewport.Run==null && viewport.AssemblyMode,"Changing models resets edge inspection");
+                    inspect.PerformClick();
+                    Test(viewport.Run!=null && !viewport.AssemblyMode && box.SelectedIndex==1,"Enter inspection from the assembly");
+                    box.SelectedIndex=3;
+                    Test(viewport.Run!=null && viewport.Run.Z==form.Current.Floors[2].Input.Z &&
+                        form.Current.Floors[2].Cells.Contains(viewport.Run.Worst),"Switch the inspector to the new floor");
+                    box.SelectedIndex=0;
+                    Test(viewport.AssemblyMode && viewport.Run==null,"No edge selection persists in 3D");
                 }
                 Languages(root,CheckSeries(root));
                 Console.WriteLine(count+" checks passed.");return 0;

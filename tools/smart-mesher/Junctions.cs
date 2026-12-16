@@ -23,18 +23,11 @@ namespace SmartMesher
             public int Id,Count;
         }
 
-        sealed class Edge
-        {
-            public double Z,Line,Start,End;
-            public string Face;
-            public readonly Zone Quality=new Zone("edge");
-        }
-
         sealed class Survey
         {
             public readonly List<Site> Sites=new List<Site>();
             public readonly Dictionary<int,double> Offers=new Dictionary<int,double>();
-            public readonly List<Edge> Boundary=new List<Edge>();
+            public readonly List<EdgeRun> Boundary=new List<EdgeRun>();
             public readonly Priority Quality;
             public Survey(Grid grid){Quality=new Priority(grid,Level);}
             static string Kind(int bits)
@@ -57,37 +50,11 @@ namespace SmartMesher
                         if(hi!=lo && Kind(hi)!=null)Inspect(f,Kind(hi),i,i,j,j,"below");
                     }
                 }
-                Edges(f,true,-1);Edges(f,true,1);Edges(f,false,-1);Edges(f,false,1);
+                Boundary.AddRange(EdgeRun.Scan(f));
                 var columns=f.Input.Recipe!=null?f.Input.Guides.Where(b=>b.Area>0):f.ColumnsAtLevel.Select(m=>m.Trace);
                 foreach(var c in columns.GroupBy(b=>new{b.L,b.R,b.B,b.T}).Select(group=>group.First()))
                     Inspect(f,c.Area>0?"footprint":"column",Array.BinarySearch(f.Us,c.L),Array.BinarySearch(f.Us,c.R),
                         Array.BinarySearch(f.Vs,c.B),Array.BinarySearch(f.Vs,c.T),"axis");
-            }
-            // Scan each face of each continuous boundary run separately. Scan
-            // order is stable because the source geometry and voids stay fixed.
-            void Edges(Grid f,bool alongU,int side)
-            {
-                int rows=alongU?f.Ny:f.Nx,cols=alongU?f.Nx:f.Ny;
-                for(int r=0;r<rows;r++)
-                {
-                    int next=r+side;
-                    Edge run=null;
-                    for(int i=0;i<cols;i++)
-                    {
-                        var c=alongU?f.Map[i,r]:f.Map[r,i];
-                        if(c==null || (next>=0 && next<rows && (alongU?f.Map[i,next]:f.Map[next,i])!=null))
-                        {run=null;continue;}
-                        var along=alongU?f.Us:f.Vs;
-                        if(run==null)
-                        {
-                            run=new Edge{Z=f.Input.Z,Start=along[i],Face=alongU?(side<0?"-V":"+V"):(side<0?"-U":"+U"),
-                                Line=(alongU?f.Vs:f.Us)[side<0?r:r+1]};
-                            Boundary.Add(run);
-                        }
-                        run.End=along[i+1];
-                        run.Quality.Add(c.Id,f.Input.Z,c.Ratio,Math.Max(90-c.MinAngle,c.MaxAngle-90),15,1.6);
-                    }
-                }
             }
             void Inspect(Grid f,string kind,int l,int r,int b,int t,string side)
             {

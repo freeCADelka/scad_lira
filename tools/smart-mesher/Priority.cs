@@ -101,6 +101,17 @@ namespace SmartMesher
         void Inspect(Grid f,List<Structure.Contact> members,Action<Grid,int[,]> collect)
         {
             double z=f.Input.Z;
+            if(f.Input.Paved!=null)
+            {
+                foreach(var q in f.Cells)
+                {
+                    double skew=Math.Max(90-q.MinAngle,q.MaxAngle-90);
+                    if(q.Border)Rim.Add(q.Id,z,q.Ratio,skew,15,1.6);
+                    if(q.Support)Contact.Add(q.Id,z,q.Ratio,skew,15,1.6);
+                    if(!q.Support && !q.Border)Span.Add(q.Id,z,q.Ratio,skew,15,2);
+                }
+                return;
+            }
             var col=new bool[f.Nx,f.Ny];
             var mask=WallMask(f,members,col);
             var end=new bool[f.Nx,f.Ny];

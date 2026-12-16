@@ -6,6 +6,7 @@
 *.pdb
 *.csv
 !tools/smart-mesher/beams-summary.csv
+!tools/smart-mesher/repair-values.csv
 *.spr
 *.lir
 *.spf
@@ -16,6 +17,7 @@
 !tools/smart-mesher/junction.lira.txt
 !tools/smart-mesher/levels.lira.txt
 !tools/smart-mesher/beams.lira.txt
+!tools/smart-mesher/repair-test.lira.txt
 *.zip
 !downloads/ScadLira-windows-x64.zip
 !downloads/SmartMesher-windows-x64.zip

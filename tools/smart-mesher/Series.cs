@@ -14,9 +14,13 @@ namespace SmartMesher
             public string Folder,Hash,RecordHash,SolverPath;
             public double Step,Ratio;
             public int Nodes,Cells,Review;
+            public Priority Quality;
         }
         public string Folder;
-        public bool Loaded;
+        public bool Loaded,Impact;
+        public int Moved;
+        public string[] ImpactRows;
+        public bool CanSolve {get{return Loaded && (!Impact || Moved>0);}}
         public readonly Choice Geometry=new Choice(false);
         public Choice Decision;
         public readonly List<Item> Items=new List<Item>();
@@ -36,10 +40,11 @@ namespace SmartMesher
         }
 
         public static Series Prepare(Plan source,string steps,bool refine,bool local,string destination,
-            Action<int> progress,CancellationToken cancel)
+            Action<int> progress,CancellationToken cancel,bool repair=false,bool impact=false)
         {
-            var sizes=Parse(steps);
-            var series=new Series{Folder=Path.GetFullPath(destination).TrimEnd(Path.DirectorySeparatorChar),
+            var sizes=impact?RepairImpact.Steps(steps):Parse(steps);
+            Grid start=null;
+            var series=new Series{Impact=impact,Folder=Path.GetFullPath(destination).TrimEnd(Path.DirectorySeparatorChar),
                 Loaded=source.Recipe==null && source.Original.Loads.Count>0};
             string parent=Path.GetDirectoryName(series.Folder);
             Plan.Check(Directory.Exists(parent) && !Directory.Exists(series.Folder) && !File.Exists(series.Folder),
@@ -54,23 +59,26 @@ namespace SmartMesher
                     cancel.ThrowIfCancellationRequested();
                     progress(i);
                     // Reconstruct contacts for each grid. Never subdivide the previous output.
-                    var plan=source.Recipe==null?Plan.Import(source.Original):Plan.Parse(source.Recipe);
-                    var g=Grid.Build(plan,sizes[i],refine,local);
+                    var plan=source.Recipe==null?Plan.Import(source.Original):Plan.Parse(source.Recipe,source.Direction!=null);
+                    var g=Grid.Build(plan,sizes[i],refine,local,repair:impact?i==1:repair);
                     int total=g.AllCells.Count();
-                    Plan.Check(i==0 || total>series.Items.Last().Cells,"The smaller spacing did not increase the slab cell count.");
-                    string name="mesh-"+(i+1),path=Path.Combine(tmp,name);
+                    Plan.Check(impact || i==0 || total>series.Items.Last().Cells,"The smaller spacing did not increase the slab cell count.");
+                    string name=impact?(i==0?"before":"after"):"mesh-"+(i+1),path=Path.Combine(tmp,name);
+                    if(impact && i==0)start=g;
+                    if(impact && i==1)series.Moved=RepairImpact.Prepare(start,g,tmp);
                     Output.Export(g,path);
                     var item=new Item{Step=g.Step,Folder=Path.Combine(series.Folder,name),Cells=total,
                         Nodes=g.Result.Nodes.Count,Ratio=g.AllCells.Max(c=>c.Ratio),Review=g.AllCells.Count(c=>c.Review),
                         Hash=SolvedMesh.Digest(Path.Combine(path,"mesh.lira.txt"))};
                     if(series.Loaded)item.RecordHash=SolvedMesh.Digest(Path.Combine(path,"refinement.txt"));
-                    series.Geometry.Add(new Priority(g));
+                    item.Quality=new Priority(g);
+                    if(!impact)series.Geometry.Add(item.Quality);
                     series.Items.Add(item);
                     lines.Add(name+","+Numbers.F(item.Step)+","+total+","+item.Nodes+","+item.Review+","+Numbers.F(item.Ratio)+","+item.Hash);
                 }
                 cancel.ThrowIfCancellationRequested();
                 File.WriteAllLines(Path.Combine(tmp,"series.csv"),lines);
-                series.Geometry.Save(tmp);
+                if(!impact)series.Geometry.Save(tmp);
                 Directory.Move(tmp,series.Folder);
                 return series;
             }
@@ -81,6 +89,7 @@ namespace SmartMesher
         {
             Plan.Check(Loaded,"Automatic solution requires a loaded TXT model.");
             Plan.Check(!File.Exists(Report) && !Directory.Exists(Report),"Choose a new comparison folder.");
+            if(Impact)Plan.Check(Items.Count==2 && Moved>0,"No nodes moved. A second analysis is unnecessary.");
             Grid prev=null;
             foreach(var item in Items)
             {
@@ -88,7 +97,11 @@ namespace SmartMesher
                 Plan.Check(item.RecordHash==SolvedMesh.Digest(Path.Combine(item.Folder,"refinement.txt")) &&
                     item.Hash==SolvedMesh.Digest(Path.Combine(item.Folder,"mesh.lira.txt")),"The prepared series has changed. Build it again.");
                 var next=SolvedMesh.Rebuild(item.Folder);
-                if(prev!=null)SolvedMesh.Pair(prev,next);
+                if(prev!=null)
+                {
+                    if(Impact)RepairImpact.Validate(prev,next);
+                    else SolvedMesh.Pair(prev,next);
+                }
                 prev=next;
             }
         }
@@ -107,7 +120,7 @@ namespace SmartMesher
                 inputs.Add(Items[i].Folder);
                 Items[i].SolverPath=Path.Combine(LiraSession.Root,"Data",name+".txt");
                 inputs.Add(Items[i].SolverPath);
-                paths.Add("mesh-"+(i+1)+","+name);
+                paths.Add(Path.GetFileName(Items[i].Folder)+","+name);
             }
             File.WriteAllLines(Path.Combine(Folder,stem+".csv"),paths);
             for(int i=0;i<Items.Count;i++)
@@ -118,6 +131,11 @@ namespace SmartMesher
             }
             cancel.ThrowIfCancellationRequested();
             progress(Items.Count);
+            if(Impact)
+            {
+                ImpactRows=RepairImpact.Read(inputs.ToArray(),Report);
+                return (ImpactRows.Length-1)+" result groups. See "+Path.Combine(Report,"comparison.md");
+            }
             string message=Study.Run(inputs.ToArray(),Report,choice);
             Decision=choice;
             return message;

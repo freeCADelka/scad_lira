@@ -2,15 +2,49 @@
 
 # Smart Mesher
 
-**Available · Preview 0.8.0 · Windows x64**
+**Available · Preview 0.14.0 · Windows x64**
 
-[Download Smart Mesher](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip) · [Checksums](https://github.com/jatvardur28/scad_lira/blob/main/downloads/SHA256.md) · [Model Converter](https://github.com/jatvardur28/scad_lira/tree/main/tools/converter)
+The release passes 368 automated checks, including adaptive subdivision, source-to-solver matching and the Windows interface. The portable download contains the desktop and console applications and synthetic examples.
+
+### Adaptive mesh from solved plate moments
+
+Choose **Adaptive mesh…** in the desktop app. Supply the original contour plan, its previous mesh.lira.txt export, the actual LIRA solver input and a matching plate moment CSV. Select the property, load case and buffer width (2 to 12 rows). Choose a new output folder.
+
+```text
+smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER
+smart-mesher converge steps.txt trend.csv 5 1
+```
+
+The optional last argument of converge restricts the comparison to one plate property when other plates are unchanged. For adaptive runs use a consistent local size measure in the manifest, for example the square root of the peak element area in the controlling load case.
+
+The adaptive mode accepts a single contour plan and the corresponding Q4 plate region. Solver IDs may be offset, but the selected property must preserve element order and coordinates. The program checks the contour, material, solver coordinates and completeness of the selected result set. Make sure the CSV comes from the same solve. Result IDs alone cannot prove provenance.
+
+The indicator adds 0.65 times the largest absolute jump across an edge to the larger absolute principal moment. Cells at 90% or more of the maximum seed the patch. These are selection heuristics. The program evaluates two vertex colours at two buffer widths, then prioritizes boundary and bearing quality. The new geometry has shared edge midpoints and all-quad transitions. It does not carry over loads, restraints or springs. Reapply and check them, solve in LIRA and use the new results for another pass.
+
+Inspect adaptive.csv for source IDs, adaptive-inputs.txt for input hashes and rounded-review.csv for severe shape flags on coordinates rounded to five decimal places. Compare with the real solver input. Further refinement can increase a point peak at a sharp corner even while fixed-area averages stabilize.
+
+### Fitted contours and plate moment checks
+
+Open [wings.mesh](wings.mesh) in the desktop app or run the CLI. This mode accepts a single ordered `contour` in the local frame. Use a simple quadrilateral, or an orthogonal core with optional convex caps at vertical returns. A cap can include 45° edges. The local frame must follow the core. One near-rectangular internal `void` is supported. A `bearing x1 y1 x2 y2 radius` record prioritizes cells near a segment or point. It does not create physical restraints.
+
+The step is a target. The generator grades both axes near opening corners, aligns each cap with its longest outer edge, pairs internal triangles and splits the faces into conforming quads. It checks areas, boundary lengths, topology and positive corner Jacobians. If a severe flag remains at a support or edge, it retries shifted rows. Review remaining flags in quality.csv. Q1–Q4 are local sides in the edge inspector. Standard polygon and imported-model workflows remain separate.
+
+```text
+smart-mesher plan wings.mesh 0.30 new-folder
+smart-mesher converge steps.txt trend.csv 5
+```
+
+The second command is an offline postprocessor. Provide at least three lines of `step;solver-input.txt;moments.csv` in descending step order. Paths are relative to the manifest. Use actual LIRA solver inputs with horizontal plates (42 or 44) and optional springs (56), one section per plate, one consistent material ID per study region. Export matching comma-delimited RES data with header `case,element,type,section_count,Mx,My,Mxy` and a row for each plate and load case. Use the same units across runs. Verify matching loads, restraints, materials and result provenance separately. Geometry checks compare area and centroid per property.
+
+Output reports the area-weighted mean and 95th percentile of the larger absolute principal moment, the peak and its FE number, and absolute percentage changes relative to the previous run. A zero baseline followed by nonzero values requires review. Both consecutive pairs must meet the specified threshold. This diagnostic cannot establish convergence at singularities or replace engineering checks. Native SPF extraction, load projection and the LIRA solver are external to this CLI.
+
+[Model Converter](https://github.com/jatvardur28/scad_lira/tree/main/tools/converter)
 
 Generate an all-quad slab plan or refine connected floors, beams, walls and columns from a static text model. Review the joints in 3D, select an elevation to inspect the mesh and compare load totals before and after subdivision. Files stay local.
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.8.0** · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.14.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
@@ -19,6 +53,94 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 3. Pick **Z = 6.4 m** in the elevation list to see the roof setback. Blue marks perimeter and opening edges. Green marks support contact, including corner contact. Orange calls for a closer look. Hover for element ID, area, minimum angle, edge ratio and scaled Jacobian. Scroll to zoom and double-click to fit.
 4. Change **Target spacing** to 0.40 m and press **Build mesh**. Try **Plan** to edit a slab with two columns and an opening. **Three levels** restores the multi-level input.
 5. Choose **Export checked files** and type a new folder name. The export always includes the full model, even when viewing a single floor. Existing folders are protected. Start with `report.md` and `levels.csv` before importing either archive.
+
+## Automatic direction and corner alignment
+
+**Auto direction and corners** starts on for editable plans in the desktop app. It includes perimeter repair. To try it, open [bearing.mesh](bearing.mesh), select **Local grading at supports and joints**, set the spacing to 0.50 m and choose **Build mesh**. The status line gives the global U bearing followed by boundary warning counts at three stages. The stages are the initial mesh, the first perimeter pass and the final corner adjustment.
+
+![Automatic alignment on the rotated pentagon with an internal wall guide](bearing.png)
+
+The pentagon and its wall are rotated 36.87° inside a drawing frame already rotated 12°. The selected U axis points 48.87° counterclockwise from global X. The local view puts the 4 m wall along U. The SCAD and LIRA exports keep the original global vertices and wall ends. The example gives 1,240 slab quads and 46 → 12 → 4 boundary warnings.
+
+### How the axes are selected
+
+For a `polygon`, the program tests axes derived from edge bearings and the two drawing axes. A compatible sweep needs parallel returns along V. Each other edge must stay within 30° of U. The program favors lower skew, then a longer total projection along U, then a smaller rotation. Walls must align with the selected axes. An axis-aligned rectangular opening or column footprint restricts the choices to the drawing axes or a quarter turn. The program checks transformed coordinates against the supplied vertices and keeps the original text in `source.mesh`. `slab` and `outline` keep the supplied axes. The existing polygon and clearance limits still apply.
+
+The corner pass works on mapped `polygon` and `outline` plans with remaining perimeter warnings. It tests joint movements of nearby interior nodes to change row directions around corners and slope changes. Trials keep the exterior and opening vertices, support cells, prior local patches and element connectivity fixed. The program rejects new flagged cells, inverted corners and excessive edge lengths. It compares the count of flagged boundary cells first, then span flags and shape error. Individual flagged span cells can become less regular within the angular and edge limits. A fixed corner angle may keep a warning even when both adjoining runs improve.
+
+- `direction.csv` gives the basis, number of edge-compatible candidate axes, rotation relative to the frame, global bearing, maximum projection discrepancy in metres, three warning counts and number of nodes adjusted during corner alignment.
+- `corners.csv` gives each turning vertex, its global coordinates, the interior angle on the slab side and the two incident boundary element IDs. The last columns count distinct flagged incident edge cells before and after corner alignment. A rectangular opening has four 270° turns.
+- **Mesh series… → Before and after perimeter repair at one spacing** keeps the same selected axes for both exports. Use `after/edge-warnings.csv` for the final list. Arrow buttons in the inspector select runs. **F8** advances through individual warnings.
+
+The desktop option and `--auto-direction` apply to plan files. Existing SCAD and LIRA TXT models keep their axes and the earlier repair workflow. To use the manual plan workflow, clear **Auto direction and corners**, then choose the desired perimeter repair setting. Some rotated polygons require the automatic basis to be representable.
+
+Try [steep.mesh](steep.mesh) with local grading at 0.58 m for a more difficult case. The two 29° slopes produced 202 → 142 → 64 boundary warnings. Use the element list to review the remaining angles. These counts describe the supplied geometry only.
+
+## Inspect perimeter and opening edges
+
+Select **Inspect edges** above the plan. From the 3D view this opens the active floor. Use the arrows to step through the runs or click a cell on an exposed side. At an outer corner, click again to switch sides. **Zoom to FE** centers the marked element. Double-click to fit the floor. Changing the elevation restarts the ranking for that floor.
+
+![Selected edge of an opening and its highlighted cell](edge-plan.png)
+
+Choose **Next flagged FE** or press **F8** to zoom to a flagged element on the current floor. Use **Shift+F8** to step back. The yellow cell, its ID, angle range and longest-to-shortest edge ratio refer to that one element. The arrows return to run inspection. Switching floors starts a new list.
+
+![Zooming to the second flagged boundary element](warning.png)
+
+`edge-warnings.csv` lists each flagged perimeter or opening cell once per floor in navigation order. Corner cells belong to the first ranked run that contains them. The file includes the reason (`angle`, `ratio` or `angle+ratio`), the mean global X and Y coordinates of the four nodes in metres, elevation, both extreme angles, edge ratio and minimum scaled Jacobian. Compare the same element ID in the before and after files. The warning numbers can change. A clear mesh gives a header-only file.
+
+A run is a continuous exposed side in the U–V grid. It may follow several slopes on a mapped outline. The overlay follows the actual geometry. Red indicates at least one flagged cell on that run. Purple indicates a run within the inspection limits. Yellow marks the cell selected for review.
+
+Try [edge-review.mesh](edge-review.mesh) at 0.50 m for a deliberate angle warning. For each run, the viewer compares the maximum edge ratio divided by 1.6 with the largest absolute deviation from 90° divided by 15°. The larger value determines which cell to mark, with the ratio breaking a tie. The two maxima can occur on different cells. Runs with flags appear first, then the viewer sorts by this normalized value within each group. These limits are screening criteria for mesh geometry.
+
+Every export includes `edge-inspection.csv` in the same order as the viewer, with rank restarting at 1 on each floor. The file records the measured length in metres, the two element IDs for the maxima, the governing check and the highlighted `selected_fe`. Grid coordinates identify the run before outline mapping. A corner cell can contribute to two sides, so adding the flag counts can count the same cell twice. The inspector only reads the mesh.
+
+## Compare perimeter repair at one spacing
+
+To inspect a completed run offline, choose **Mesh series… → Show solved pair**. The built-in [27 result groups](repair-values.csv) come from two LIRA-SAPR 2024 R2.3 analyses of the synthetic [repair-test.lira.txt](repair-test.lira.txt) model. Filter by load case and select a row for the signed change at the indicated source node.
+
+![Signed change at node 3 in the first load case](impact.png)
+
+### Run the example
+
+1. Choose **Open file…**, set the file type to **LIRA archive (*.txt)** and open `repair-test.lira.txt`. Select **Local grading at supports and joints**, set **Target spacing** to 0.60 m and choose **Build mesh**.
+2. Open **Mesh series…**, check **Before and after perimeter repair at one spacing**, enter 0.60 and select **Build pair…**. Choose a new folder. This mode controls the repair setting separately for each run.
+3. Review `repair.md`, `node-changes.csv`, `after/edge-repair.csv` and both mesh reports. The program checks connectivity, property IDs, loads and restraints. Original nodes, exposed edges, direct support cells and wall, beam and column nodes must stay fixed. Only generated interior nodes may move in plan. If none move, the program skips analysis.
+4. For a supported TXT model with explicit loads, save any other LIRA work and choose **Solve in LIRA 2024…**. See the [solver requirements](#compare-lira-solutions) and [stop behavior](#build-and-solve-a-series). Two uniquely named copies remain open in LIRA. The reader checks the source, reconstructed meshes, protocols, solver build and exported header fields 28 and 50–55 before comparing results.
+5. Open **View results…** or read `comparison/comparison.md`. The `summary.csv` file lists each group maximum. Use `samples.csv` to inspect all matched values and coordinates.
+
+![Same spacing and slab count before and after repair](pair.png)
+
+**Reading the numbers** · Each group combines one case, object kind and component. The two values are taken at the same location where the absolute change is greatest. The signed change equals after minus before. The percentage uses the largest absolute **before** value across the group as denominator and stays blank for peaks at or below 1e-10. This mode has no acceptance threshold. Use a [decreasing series](#build-and-solve-a-series) to study refinement separately.
+
+**Measured example** · The 9 × 6 m slab has four columns, a wall and a beam. Each run produced 888 slab quads. Repair shifted 87 interior nodes. On both 9 m sides, the worst edge ratio fell from 1.505 to 1.463 while the largest angle error increased from 0° to 2.877°. The worst contact ratio stayed at 1.500. Three load cases gave 279 matched values at 21 original nodes and the ends of five members. The largest absolute DZ change was 0.000102 mm at node 3 in case 1. These measurements describe this example only. The comparison covers global DX, DY, DZ and local member-end N, My, Qz. It excludes reactions, shell forces and stresses, and cannot establish convergence or design adequacy.
+
+## Automatic perimeter repair
+
+Open [edge-bays.mesh](edge-bays.mesh), choose **Local grading at supports and joints**, and leave **Auto direction and corners** selected. Set **Target spacing** to 0.60 m and press **Build mesh**. **Inspect edges** shows the earlier and final metrics for the same run even when its rank changes. To see the first pass only, clear **Auto direction and corners** and enable **Improve mesh along edges and openings**. Clear both boxes and rebuild for the original mesh.
+
+![Before and after counts for the upper boundary of the small sloping example](repair-plan.png)
+
+For [edge-review.mesh](edge-review.mesh) at 0.50 m the first pass takes the top run from 16 to 6 flagged cells. The count across the entire slab boundary falls from 18 to 8 on the first pass and to 6 after automatic corner alignment. Both runs still include the fixed corner angles. An improved run can still need review.
+
+The first repair pass keeps the mesh connectivity, boundary vertices, source nodes, support cells and prior local patches fixed. It operates after the initial grading pass. It works on supported plans and text models in standard, refined and local modes. Nested subdivision of existing wall rows disables it.
+
+- On straight stretches, the first interior row moves toward a spacing based on the geometric mean of the two neighboring edge lengths. A taper can introduce up to 3° of angular deviation from a right angle on a previously rectangular run. Its worst ratio must improve by at least 0.01.
+- On sloping upper and lower boundaries the program moves interior nodes along mapped grid lines toward a normal alignment. It tapers the shift where the surrounding rows have angular clearance and reduces the move locally at tight intervals.
+- On flagged inclined runs of `outline` and `polygon` plans the program also tests combinations of neighboring shifts using dynamic programming. Each candidate column extends at most 32 rows into the slab. The search ranks compatible choices by the number of boundary warnings cleared, then span warnings cleared, then boundary shape score. A guide axis can shift away from its actual support if all four neighboring cells are free. Contact cells, corners, openings and boundary nodes stay fixed. The search keeps the original repair if the combined candidate fails validation or loses an earlier correction. The TXT workflow is unchanged.
+- The program rejects new flagged cells, inverted corners and excessive edge lengths. It compares the mean of `((ratio − 1) / 0.6)² + (deviation / 15°)²` on each affected run. Lower values are preferred. Among candidates that improve the score, removing more flags takes priority. Individual span cells can become less regular.
+- A final check covers area, load balance by case and elevation, support quality and zone flag counts. Failed validation restores the preceding mesh and records a rollback in the report. These thresholds guide geometric screening. Check forces and displacements separately in the solver.
+
+### Rotated slab test
+
+The 328 m² example has two openings, an entrance recess, sloping sides, three wall intersections and four rectangular piers. Each row compares local grading at the same target spacing, with repair off and on. Counts refer to distinct slab cells.
+
+| Step | Quads | Initial boundary flags | 0.10 boundary flags | 0.11 boundary flags | 0.12 boundary flags | All flags before → after in 0.12 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.50 m | 15,780 | 173 | 65 | 24 | 10 | 978 → 456 |
+| 0.60 m | 12,429 | 156 | 70 | 34 | 10 | 876 → 454 |
+| 0.65 m | 12,008 | 155 | 60 | 34 | 10 | 870 → 433 |
+
+For each spacing the serialized slab connectivity and coordinates of all boundary and support nodes matched the uncorrected export. At 0.60 m the mean angular deviation on the upper edge fell from 18.43° to 11.44°. The maximum stayed at 18.43°. All 10 remaining boundary flags concern angles. Inspect those cells and the transition region separately. These geometry checks use a synthetic plan without loads. They do not measure solver error.
 
 ## Two inputs
 
@@ -77,7 +199,7 @@ wall 3 3 3 9
 column 6 6 0.6 0.6
 ```
 
-Use one of `polygon`, `outline` or `slab`. The polygon accepts simple orthogonal contours including C and U shapes. Use 4–512 vertices and merge consecutive vertical edges. Between vertical edges, U must change monotonically. Each segment may slope up to 30° from local U. Each inclined run needs its own non-overlapping V interval clear of other runs, guides and openings, plus space for a transition. Rectangular openings must be internal. The sweep rejects crossings and checks final area and total boundary length against the original vertices. Curves and unrestricted oblique polygons are outside this version.
+Use one of `polygon`, `outline` or `slab`. The polygon accepts simple orthogonal contours including C and U shapes. Use 4–512 vertices and merge consecutive vertical edges in the selected frame. Between vertical edges, U must change monotonically. Each segment may slope up to 30° from local U. Each inclined run needs its own non-overlapping V interval clear of other runs, guides and openings, plus space for a transition. Rectangular openings must be internal. The sweep rejects crossings and checks final area and total boundary length against the original vertices. Curves and unrestricted oblique polygons are outside this version.
 
 #### Legacy outline
 
@@ -109,6 +231,9 @@ In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must 
 | `preview.png`, `report.md` | Review the lowest plan, local axes, perimeter, net area, worst ratios and warnings. |
 | `levels.csv`, `level-01.png`, ... | Check slab areas, boundary lengths, ID ranges and quality by elevation. Perimeter and support counts overlap. Separate images are included for multi-level runs. |
 | `quality.csv` | Locate each slab cell by Z, refined ID, source parent (0 for plans), local corners, area, edge ratio, min/max angle and minimum scaled Jacobian. |
+| `edge-inspection.csv` | Review final boundary runs ranked by floor. |
+| `edge-repair.csv` | Compare flags, maximum ratios, maximum and mean angular deviations, and scores. Results include `improved`, `within_target`, `locked`, `quality_limit` and `validation_rollback`. Only written when repair is selected. |
+| `edge-checks.csv` | Compare each run before and after the junction pass in local mode, prior to perimeter repair. |
 | `contacts.csv` | Map each detected column, wall or beam to its original slab nodes, base and far elevations, refined IDs, segments per attached edge, vertical rows and attachment at both ends. |
 | `patches.csv` | Check point supports, footprints and free wall tips, including the fraction applied and the reason for each skip. Only written in local mode. |
 | `original.lira.txt`, `refinement.txt` | Keep the normalized source, spacing, mode and SHA-256 digests with the export for comparison. Only written for TXT input. |
@@ -214,7 +339,7 @@ For each case, member or node kind, component and unit, the numerator is the gre
 
 Open **Compare LIRA results → Show solved example** to inspect [36 groups](beams-summary.csv) without a solver. The app reads [744 values per mesh](beams-values.tsv) from three LIRA solutions of the synthetic three-level model. For new runs, Smart Mesher reads completed solutions through the installed [LIRA results API](https://help.liraland.com/ru-ru/extensions/lira-fem-res-api.html). Use the automatic series above or compare existing runs with the manual workflow below.
 
-1. Export two to six meshes from the same **loaded TXT model** using the same refinement options. Use separate new folders and keep all files together. Each successive mesh needs a smaller target spacing and more slab cells. Version 0.8.0 reads exports from 0.4 through 0.8. Older exports retain their original local grading when rebuilt. Keep local runs from the same grading revision together.
+1. Export two to six meshes from the same **loaded TXT model** using the same refinement options. Use separate new folders and keep all files together. Each successive mesh needs a smaller target spacing and more slab cells. Version 0.12.0 reads exports from 0.4 through 0.9. Use the same perimeter repair setting on every run. Repaired TXT exports use revision 0.9. With repair off, the existing grading metadata is preserved. Older exports retain their original local grading when rebuilt. Keep local runs from the same grading revision together.
 2. Import each folder’s `mesh.lira.txt` into LIRA-SAPR 2024 x64. Keep the original numbering, loads, units and model settings. Give the runs distinct names such as `Beam060`, `Beam040` and `Beam025`. Solve each model and keep its solver files.
 3. In **Compare LIRA results**, set **Meshes** and fill the rows from coarse to fine. Browse to each export’s `refinement.txt` on the left and the solver-generated TXT on the right, for example `%PUBLIC%\Documents\LIRA SAPR\LIRA SAPR 2024\Data\Beam060.txt`. Choose **Compare and save** and name a new folder.
 4. For three or more meshes, read **study.md** for every step. The desktop table shows the last two intervals. Compare **Prior |Δ|** with **Last |Δ|**. Orange marks a larger absolute difference. Hover over the trend for the prior location. A maximum can move between members or nodes.
@@ -237,10 +362,19 @@ The largest differences grew in 18 groups and fell in 18. The latest beam Qz cha
 
 ## Command line
 
+For automatic plan direction and local corner alignment use `--auto-direction`. It includes the first repair pass. The `impact` command gives both meshes in the selected frame.
+
+```bat
+smart-mesher.exe plan bearing.mesh 0.50 Bearing --local --auto-direction
+smart-mesher.exe impact plan edge-bays.mesh 0.60 Corners --local --auto-direction
+smart-mesher.exe series plan steep.mesh "0.60 0.45" Steep --local --auto-direction
+```
+
 Run from the extracted archive and choose a new output directory each time.
 
 ```bat
 smart-mesher.exe plan local.mesh 0.60 Local --local
+smart-mesher.exe plan edge-bays.mesh 0.60 Repaired --local --repair
 smart-mesher.exe lira beams.lira.txt 0.60 Coarse
 smart-mesher.exe lira beams.lira.txt 0.40 Fine
 smart-mesher.exe lira beams.lira.txt 0.25 Dense
@@ -256,7 +390,15 @@ smart-mesher.exe scad plate.scad.txt 0.50 Refined
 smart-mesher.exe lira Refined\mesh.lira.txt 0.30 Finer
 ```
 
-Use `series` to build all variants. The first command only exports the meshes. The second explicitly starts LIRA-SAPR 2024 and compares the results in a separate folder. Review the export-only run first. The optional refinement flags are `--refine` or `--local`.
+Use `impact` with a single spacing to export a matched pair. The second command also solves it. For existing solutions use `impact-read` with the two export folders and their matching LIRA solver inputs in before/after order. Replace `Before.txt` and `After.txt` with the full paths in the LIRA **Data** folder. Each output folder must be new.
+
+```bat
+smart-mesher.exe impact lira repair-test.lira.txt 0.60 Repair-check --local
+smart-mesher.exe impact lira repair-test.lira.txt 0.60 Repair-solved --local --solve
+smart-mesher.exe impact-read Repair-check\before Before.txt Repair-check\after After.txt Repair-results
+```
+
+Use `series` to build all variants. The first command only exports the meshes. The second explicitly starts LIRA-SAPR 2024 and compares the results in a separate folder. Review the export-only run first. Add `--repair` to a single build or a series to apply perimeter repair after grading. The optional refinement flags are `--refine` or `--local`.
 
 ```bat
 smart-mesher.exe series lira beams.lira.txt "0.60 0.40 0.25" Meshes

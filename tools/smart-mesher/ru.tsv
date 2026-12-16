@@ -1,5 +1,5 @@
 EN → RU	RU → EN
-SCAD LIRA    /    PREVIEW  0.8.0	SCAD LIRA    /    ВЕРСИЯ  0.8.0
+SCAD LIRA    /    PREVIEW  0.10.0	SCAD LIRA    /    ВЕРСИЯ  0.10.0
 Compare LIRA results…	Сравнить расчёты ЛИРА…
 Mesh series…	Серия сеток…
 Open file…	Открыть…
@@ -86,7 +86,7 @@ larger	выросла
 smaller	снизилась
 equal	та же
 Mesh series	Серия сеток
-Enter 2 to 6 spacings in metres, from coarse to fine. Separate with spaces.	Введите от 2 до 6 шагов сетки в метрах через пробел, от большего к меньшему.
+Enter 2 to 6 steps in metres, largest first, separated by spaces.	Введите 2–6 шагов в метрах от большего к меньшему через пробел.
 Build series…	Построить серию…
 Folder	Папка
 Step (m)	Шаг (м)
@@ -137,7 +137,7 @@ Use separately named solutions.	Используйте разные имена �
 Choose a new comparison folder.	Укажите новую папку сравнения.
 Choose a new output directory. Existing exports are protected.	Укажите новую папку. Существующие данные не перезаписываются.
 The parent directory must exist.	Родительская папка должна существовать.
-Select a 0.4 to 0.8 TXT export folder containing refinement.txt.	Выберите папку экспорта TXT версии 0.4–0.8 с файлом refinement.txt.
+Select a 0.4 to 0.9 TXT export folder containing refinement.txt.	Выберите папку экспорта TXT версии 0.4–0.9 с файлом refinement.txt.
 Invalid refinement settings.	Некорректные параметры разбиения.
 Export file hash changed. Re-export from the original.	Экспортированные данные изменились. Повторите экспорт из исходной модели.
 Comparison requires applied loads.	Для сравнения нужны заданные нагрузки.
@@ -292,3 +292,79 @@ Missing support station.	Отсутствует линия сетки у опо�
 Inconsistent selection inputs.	Несогласованные данные для отбора сетки.
 No result locations.	Нет контрольных точек.
 Different result locations.	Контрольные точки не совпадают.
+Inspect edges	Проверка контура
+Close inspection	Закрыть проверку
+Zoom to FE	К элементу
+Edge {0}/{1}    {2}    •    {5:0.###} m    •    FE {3}    •    {4} flagged	Участок {0}/{1}    {2}    •    {5:0.###} м    •    КЭ {3}    •    Замечаний {4}
+{0} cells    /    Max ratio {1:0.000}    /    Max angle error {2:0.##}°	Ячеек {0}    /    Отношение сторон до {1:0.000}    /    Отклонение до {2:0.##}°
+Click a boundary cell to select its edge. Double-click to fit the plan.	Щёлкните по КЭ на контуре для выбора участка. Двойной щелчок вернёт общий вид.
+Improve mesh along edges and openings	Улучшать сетку у границ и проёмов
+Perimeter repair is unavailable for nested wall rows.	Коррекция контура недоступна при вложенном делении стен.
+Boundary runs improved {0}   /   Flagged cells {1} → {2}   /   See edge-repair.csv	Улучшено участков {0}   /   КЭ с замечаниями {1} → {2}   /   См. edge-repair.csv
+Verification failed. The original mesh was restored.	Проверка не пройдена. Восстановлена сетка до коррекции контура.
+Flags {0} → {1}    /    Ratio {2:0.000} → {3:0.000}    /    Angle error {4:0.##}° → {5:0.##}°	Замечания {0} → {1}    /    Отношение сторон {2:0.000} → {3:0.000}    /    Отклонение {4:0.##}° → {5:0.##}°
+Before and after perimeter repair at one spacing	До и после коррекции контура при одинаковом шаге
+Enter one spacing in metres for both runs.	Укажите общий шаг для обеих сеток в метрах.
+Build pair…	Построить две сетки…
+Show solved pair	Пример двух расчётов
+The first mesh keeps its original nodes. The second applies perimeter repair.	Первая сетка строится без коррекции контура, вторая — с коррекцией.
+{0} interior nodes moved. Review repair.md and node-changes.csv.	Смещено внутренних узлов {0}. См. repair.md и node-changes.csv.
+Compared at fixed spacing. See comparison/comparison.md.	Результаты при одинаковом шаге сопоставлены. См. comparison/comparison.md.
+Perimeter repair impact	Влияние коррекции контура
+Solved example   /   repair-test.lira.txt   /   0.60 m   /   87 moved nodes   /   279 paired values	Пример расчёта   /   repair-test.lira.txt   /   0,60 м   /   Смещено узлов 87   /   Пар значений 279
+Step {0} m   /   {1} moved nodes   /   {2} paired values	Шаг {0} м   /   Смещено узлов {1}   /   Пар значений {2}
+All load cases	Все загружения
+Load case {0}	Загружение {0}
+Before	До
+After	После
+Max |Δ|	Макс. |Δ|
+Prior peak	Макс. до
+Before and after show the same location at the largest absolute change in each group. Percentages use the peak before repair. This is a fixed-spacing comparison of source node translations and member ends.	В столбцах «До» и «После» приведены значения в одной точке с наибольшим изменением в группе. Процент рассчитан от максимума по модулю до коррекции. Сравниваются перемещения исходных узлов и усилия на концах стержней при одинаковом шаге.
+After − before   {0:G7} {1}    /    {2} matched values    /    Source ID {3}, node {4}	После − до   {0:G7} {1}    /    Сопоставлено значений {2}    /    Исходный номер {3}, узел {4}
+Select the original mesh first and its repaired version at the same spacing second.	Выберите исходную сетку, затем сетку с коррекцией при том же шаге.
+Repair changed the mesh topology.	Коррекция изменила связность сетки.
+Repair changed the loads or restraints.	Изменились нагрузки или закрепления.
+Repair moved a protected node.	При коррекции сместился защищённый узел.
+The recorded node movement count differs from the mesh.	Число смещённых узлов в отчёте расходится с данными сетки.
+No nodes moved. A second analysis is unnecessary.	Узлы не сместились. Повторный расчёт не требуется.
+The solver inputs are identical.	Входные данные двух расчётов совпадают.
+The two solver runs use different settings or builds.	Версии или настройки решателя в двух расчётах различаются.
+Choose the same source model for both runs.	Выберите одну исходную модель для обоих расчётов.
+Next flagged FE   F8	Следующее замечание   F8
+Angles and ratio	Углы и стороны
+Cell angles	Углы КЭ
+Edge length ratio	Отношение сторон
+Warning {0}/{1}    •    FE {2}    •    {3}	Замечание {0}/{1}    •    КЭ {2}    •    {3}
+Edge {0} {1}    /    {2:0.##}° to {3:0.##}°    /    Ratio {4:0.000}	Участок {0} {1}    /    {2:0.##}° – {3:0.##}°    /    Стороны {4:0.000}
+Shift+F8 for previous    /    Arrows for edge runs    /    See edge-warnings.csv	Shift+F8 для возврата    /    Стрелки для выбора участка    /    См. edge-warnings.csv
+Auto direction and corners	Автовыбор осей и коррекция углов
+U {0:0.##}°    /    Boundary flags {1} → {2} → {3}    /    See corners.csv	U {0:0.##}°    /    Замечания по контуру {1} → {2} → {3}    /    См. corners.csv
+Automatic U axis   /   {0:0.###}° from X	Автовыбор U   /   {0:0.###}° от оси X
+Automatic direction is available for plan inputs only.	Автовыбор направления доступен только для планов.
+Cannot preserve the polygon coordinates in this frame.	Не удалось сохранить координаты контура при смене осей.
+Automatic corner grading	Автосгущение у углов
+Fitted contour and bearing bands	Контур и приопорные зоны
+Adaptive mesh…	Адаптивная сетка…
+Adaptive refinement	Адаптивное сгущение
+Refine a solved plate	Сгущение по результатам расчёта
+Contour plan (.mesh)	План плиты (.mesh)
+Previous mesh.lira.txt	Исходная mesh.lira.txt
+LIRA solver input (.txt)	Вход процессора ЛИРА (.txt)
+Plate moments (.csv)	Моменты в плитах (.csv)
+New output folder	Новая папка экспорта
+Property ID	№ жёсткости
+Load case ID	№ загружения
+Buffer rings	Ряды вокруг пика
+Use results from the same run. Exported geometry requires fresh loads, springs and restraints before solving.	Выберите файлы одного расчёта. После сгущения заново перенесите нагрузки, пружины и связи и проверьте их перед расчётом.
+Refine and export	Сгустить и сохранить
+Open output folder	Открыть папку результата
+Choose a parent folder for a new export	Где создать новую папку с результатами
+Checking the previous mesh and refining…	Проверка исходной сетки и сгущение…
+Geometry exported. Severe edge or support flags after rounding: {0}. Check rounded-review.csv before solving.	Сетка сохранена. Сильные отклонения на краю или у опор после округления — {0}. Проверьте rounded-review.csv перед расчётом.
+Select all input files and a new folder.	Выберите все файлы и новую папку.
+Missing plate result or load case.	Нет усилий для части пластин или для указанного загружения.
+No distinct concentration for this case.	В этом загружении нет выраженной концентрации усилий.
+Source and solver plate counts differ.	Различается количество элементов в сетке и расчётной модели.
+Solver coordinates or numbering differ.	Координаты или нумерация не совпадают с входом процессора.
+Plan contour and previous mesh differ.	Контур плана отличается от исходной сетки.
+Selection covers the entire plate. Use global refinement.	Выбрана вся плита. Уменьшите шаг сетки для всей плиты.

@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Smart Mesher")]
 [assembly: AssemblyProduct("SCAD LIRA Structural Engineering Toolbox")]
-[assembly: AssemblyVersion("0.8.0.0")]
-[assembly: AssemblyFileVersion("0.8.0.0")]
+[assembly: AssemblyVersion("0.14.0.0")]
+[assembly: AssemblyFileVersion("0.14.0.0")]
 
 namespace SmartMesher
 {
@@ -21,14 +21,46 @@ namespace SmartMesher
         public Action<string> Status;
         Rectangle view;
         Cell focus;
+        public EdgeRun Run;
+        public Action<Cell> PickEdge;
+        public void ZoomToEdge()
+        {
+            if(Run==null || AssemblyMode || Mesh==null)return;
+            var pts=Run.Highlighted.Points();
+            double cx=pts.Average(p=>p[0]),cy=pts.Average(p=>p[1]);
+            double span=Math.Max(pts.Max(p=>p[0])-pts.Min(p=>p[0]),pts.Max(p=>p[1])-pts.Min(p=>p[1]));
+            double w=Floor.Us.Last()-Floor.Us[0],h=Floor.ViewTop-Floor.ViewBottom;
+            int width=Width-48,height=Height-48;
+            if(width<=0 || height<=0)return;
+            double scale=Math.Min(width/w,height/h);
+            double f=Math.Min(24,Math.Max(1,Math.Min(width,height)/(7*span*scale)));
+            width=(int)(width*f);height=(int)(height*f);
+            scale=Math.Min(width/w,height/h);
+            view=new Rectangle((int)((Width-width)*.5-(cx-Floor.Us[0]-w*.5)*scale),
+                (int)((Height-height)*.5+(cy-Floor.ViewBottom-h*.5)*scale),width,height);
+            focus=null;Invalidate();
+        }
         public Viewport()
         {
             DoubleBuffered=true;BackColor=Color.White;
             Resize+=delegate{Fit();};
             MouseDoubleClick+=delegate{Fit();};
             MouseMove+=HoverCell;
+            MouseClick+=delegate(object sender,MouseEventArgs e)
+            {
+                if(e.Button==MouseButtons.Left && Run!=null && PickEdge!=null && !AssemblyMode)
+                {
+                    HoverCell(sender,e);PickEdge(focus);
+                }
+            };
             MouseWheel+=Zoom;
             MouseEnter+=delegate{Focus();};
+            MouseLeave+=delegate
+            {
+                if(focus==null)return;
+                focus=null;Invalidate();
+                if(Status!=null)Status(null);
+            };
         }
         public void Fit()
         {
@@ -55,9 +87,10 @@ namespace SmartMesher
             var p=Output.Local(Floor,view,e.Location);
             int i=Slot(Floor.Us,p.X),j=Slot(Floor.Vs,p.Y);
             Cell cell=null;
-            if(i>=0 && i<Floor.Nx)
+            if(Floor.Input.Paved!=null)cell=Floor.Cells.FirstOrDefault(c=>c.Shape.Contains(p.X,p.Y) && c.Contains(p.X,p.Y));
+            else if(i>=0 && i<Floor.Nx)
             {
-                if(Floor.LocalMode)
+                if(Floor.LocalMode || Floor.Repair!=null)
                 {
                     for(int col=Math.Max(0,i-1);col<=Math.Min(Floor.Nx-1,i+1) && cell==null;col++)
                         for(int row=0;row<Floor.Ny;row++)
@@ -75,7 +108,7 @@ namespace SmartMesher
             }
             if(cell==focus)return;
             focus=cell;
-            Status(cell==null?Ui.T("Wheel to zoom   /   Double-click to fit"):
+            Status(cell==null?null:
                 Ui.F("FE {0}   /   {1}   /   {2:0.####} m²   /   min {3:0.#}°   /   ratio {4:0.00}   /   J {5:0.000}",
                 cell.Id,Ui.T(cell.Zone),cell.Area,cell.MinAngle,cell.Ratio,cell.Scaled));
             Invalidate();
@@ -86,7 +119,7 @@ namespace SmartMesher
             if(Mesh!=null && view.Width>0 && view.Height>0)
             {
                 if(AssemblyMode)AssemblyView.Draw(e.Graphics,Mesh,view);
-                else Output.Draw(e.Graphics,Floor,view,focus);
+                else Output.Draw(e.Graphics,Floor,view,focus,Run);
             }
             else TextRenderer.DrawText(e.Graphics,Ui.T("Build the mesh to preview the current input"),Font,ClientRectangle,
                 Color.SlateGray,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
@@ -104,7 +137,18 @@ namespace SmartMesher
         string planLabel;
         readonly Button toggle=new Button();
         readonly ComboBox levels=new ComboBox();
-        readonly CheckBox refine=new CheckBox(),local=new CheckBox();
+        readonly CheckBox refine=new CheckBox(),local=new CheckBox(),repair=new CheckBox();
+        readonly CheckBox direction=new CheckBox{Name="AutoDirection",Checked=true};
+        bool impliedRepair,manualRepair;
+        void SyncDirection()
+        {
+            direction.Visible=mode=="plan";
+            bool active=mode=="plan" && direction.Checked;
+            if(active && !impliedRepair){manualRepair=repair.Checked;repair.Checked=true;}
+            if(!active && impliedRepair)repair.Checked=manualRepair;
+            impliedRepair=active;
+            repair.Enabled=!active;
+        }
         string mode="plan",file;
         static readonly string Example=ReadExample();
 
@@ -124,16 +168,138 @@ namespace SmartMesher
             b.BackColor=active?Output.Teal:Color.FromArgb(218,230,240);b.ForeColor=active?Color.White:Output.Ink;
             b.Cursor=Cursors.Hand;b.Click+=action;host.Controls.Add(b);
         }
+        readonly Button inspect=new Button(),zoomEdge=new Button();
+        readonly Panel edgeBar=new Panel();
+        readonly Label edgeTitle=new Label(),edgeDetail=new Label();
+        EdgeRun[] edges;
+        readonly Button nextFlag=new Button{Name="NextWarning"};
+        EdgeRun.Warning[] warnings;
+        int edgeIndex,warningIndex=-1;
+        internal void StepWarning(int direction)
+        {
+            if(warnings==null || warnings.Length==0)return;
+            int n=warningIndex<0?(direction>0?0:warnings.Length-1):
+                (warningIndex+direction+warnings.Length)%warnings.Length;
+            SelectEdge(warnings[n].Edge,n);
+            canvas.ZoomToEdge();
+        }
+        void MakeInspector(Panel right)
+        {
+            inspect.Name="InspectEdges";
+            ButtonAt(right,inspect,"Inspect edges",right.Width-174,10,158,delegate
+            {
+                if(canvas.AssemblyMode)ToggleView(null,null);
+                if(edges==null)OpenEdges();else CloseEdges();
+            },false);
+            inspect.Anchor=AnchorStyles.Top|AnchorStyles.Right;
+            edgeBar.SetBounds(14,right.Height-145,right.Width-28,92);
+            edgeBar.Anchor=status.Anchor;edgeBar.BackColor=Color.FromArgb(242,246,250);
+            edgeBar.Visible=false;right.Controls.Add(edgeBar);
+            edgeTitle.SetBounds(11,14,edgeBar.Width-243,27);
+            edgeDetail.SetBounds(11,43,edgeBar.Width-243,31);
+            foreach(var label in new[]{edgeTitle,edgeDetail})
+            {
+                label.Anchor=summary.Anchor;label.AutoEllipsis=true;
+                label.TextAlign=ContentAlignment.MiddleLeft;edgeBar.Controls.Add(label);
+            }
+            edgeTitle.Font=new Font(Font.FontFamily,10,FontStyle.Bold);
+            var previous=new Button{Name="PreviousEdge"};var next=new Button{Name="NextEdge"};
+            ButtonAt(edgeBar,previous,"←",edgeBar.Width-224,7,42,delegate{SelectEdge(edgeIndex-1);},false);
+            ButtonAt(edgeBar,next,"→",edgeBar.Width-177,7,42,delegate{SelectEdge(edgeIndex+1);},false);
+            zoomEdge.Name="ZoomEdge";
+            ButtonAt(edgeBar,zoomEdge,"Zoom to FE",edgeBar.Width-129,7,118,delegate{canvas.ZoomToEdge();},true);
+            ButtonAt(edgeBar,nextFlag,"Next flagged FE   F8",edgeBar.Width-224,48,213,delegate{StepWarning(1);},false);
+            previous.Anchor=next.Anchor=zoomEdge.Anchor=nextFlag.Anchor=inspect.Anchor;
+            KeyPreview=true;
+            KeyDown+=delegate(object sender,KeyEventArgs e)
+            {
+                if(e.KeyCode!=Keys.F8 || e.Control || e.Alt || edges==null)return;
+                StepWarning(e.Shift?-1:1);
+                e.SuppressKeyPress=true;
+            };
+            canvas.PickEdge=cell=>
+            {
+                if(edges==null || cell==null || !cell.Border)return;
+                // Click again on a corner to cycle between its two exposed sides.
+                for(int d=1;d<=edges.Length;d++)
+                {
+                    int i=(edgeIndex+d)%edges.Length;
+                    if(edges[i].Cells.Contains(cell)){if(i!=edgeIndex || warningIndex>=0)SelectEdge(i);break;}
+                }
+            };
+        }
+        void OpenEdges()
+        {
+            edges=EdgeRun.Ranked(Current.Floors[canvas.Level]);
+            warnings=EdgeRun.Warnings(edges).ToArray();
+            nextFlag.Enabled=warnings.Length!=0;
+            canvas.Height=edgeBar.Top-canvas.Top-5;
+            edgeBar.Visible=true;
+            SelectEdge(0);
+        }
+        void CloseEdges()
+        {
+            edges=null;warnings=null;warningIndex=-1;canvas.Run=null;
+            edgeBar.Visible=false;
+            canvas.Height=status.Top-canvas.Top-3;
+            inspect.Text=Ui.T("Inspect edges");
+            if(Current!=null)UpdateStatus();
+            canvas.Fit();
+        }
+        void SelectEdge(int index,int flag=-1)
+        {
+            if(canvas.Run!=null)canvas.Run.Selected=null;
+            warningIndex=flag;
+            edgeIndex=(index+edges.Length)%edges.Length;
+            canvas.Run=edges[edgeIndex];
+            if(flag>=0)canvas.Run.Selected=warnings[flag].Cell;
+            DescribeEdge();
+            canvas.Fit();
+        }
+        void DescribeEdge()
+        {
+            var run=canvas.Run;
+            if(run==null)return;
+            inspect.Text=Ui.T("Close inspection");
+            edgeTitle.ForeColor=run.Quality.Flags==0?Color.FromArgb(100,50,175):Color.FromArgb(188,49,26);
+            if(warningIndex>=0)
+            {
+                var cell=run.Selected;
+                string reason=cell.AngleFlag?(cell.RatioFlag?"Angles and ratio":"Cell angles"):"Edge length ratio";
+                edgeTitle.Text=Ui.F("Warning {0}/{1}    •    FE {2}    •    {3}",warningIndex+1,warnings.Length,cell.Id,Ui.T(reason));
+                edgeDetail.Text=Ui.F("Edge {0} {1}    /    {2:0.##}° to {3:0.##}°    /    Ratio {4:0.000}",
+                    edgeIndex+1,run.Face,cell.MinAngle,cell.MaxAngle,cell.Ratio);
+                status.Text=Ui.T("Shift+F8 for previous    /    Arrows for edge runs    /    See edge-warnings.csv");
+                return;
+            }
+            edgeTitle.Text=Ui.F("Edge {0}/{1}    {2}    •    {5:0.###} m    •    FE {3}    •    {4} flagged",edgeIndex+1,edges.Length,
+                run.Face,run.WorstId,run.Quality.Flags,run.Length);
+            edgeDetail.Text=Ui.F("{0} cells    /    Max ratio {1:0.000}    /    Max angle error {2:0.##}°",
+                run.Quality.Count,run.Quality.Ratio,run.Quality.Angle);
+            status.Text=Ui.T("Click a boundary cell to select its edge. Double-click to fit the plan.");
+            var repairInfo=Current.Floors[canvas.Level].Repair;
+            if(repairInfo!=null)
+            {
+                var old=repairInfo.Previous(run);
+                status.Text=repairInfo.RolledBack?Ui.T("Verification failed. The original mesh was restored."):
+                    Ui.F("Flags {0} → {1}    /    Ratio {2:0.000} → {3:0.000}    /    Angle error {4:0.##}° → {5:0.##}°",
+                    old.Flags,run.Quality.Flags,old.Ratio,run.Quality.Ratio,old.Angle,run.Quality.Angle);
+            }
+        }
         public Desk()
         {
             AutoScaleMode=AutoScaleMode.None;
             Font=new Font("Segoe UI",10);ForeColor=Output.Ink;BackColor=Color.White;
-            Text="Smart Mesher 0.8.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
+            Text="Smart Mesher 0.14.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
             ClientSize=new Size(1140,710); MinimumSize=new Size(1070,665);
             var top=new Panel{Dock=DockStyle.Top,Height=66,BackColor=Output.Ink,ForeColor=Color.White};
             var brand=Caption(top,"Smart Mesher",20,0,254,64);
             brand.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
-            var tag=Caption(top,"SCAD LIRA    /    PREVIEW  0.8.0",255,0,230,64);
+            var tag=Caption(top,"0.14.0",254,0,64,64);
+            var adaptive=new Button{Name="AdaptiveRefinement"};
+            ButtonAt(top,adaptive,"Adaptive mesh…",323,15,211,delegate{
+                using(var dlg=new AdaptiveForm())dlg.ShowDialog(this);
+            },false);
             tag.ForeColor=Color.FromArgb(175,213,233);
             top.Width=ClientSize.Width;
             ButtonAt(top,language,"EN → RU",top.Width-502,15,99,ChangeLanguage,false);
@@ -158,18 +324,24 @@ namespace SmartMesher
             ButtonAt(left,new Button(),"Three levels",197,16,123,delegate{UseLevels();},false);
             source.SetBounds(18,58,306,30);source.TextAlign=ContentAlignment.MiddleLeft;source.AutoEllipsis=true;
             source.ForeColor=Output.Teal;left.Controls.Add(source);
-            plan.SetBounds(18,92,302,left.Height-392);plan.Multiline=true;plan.WordWrap=true;
+            plan.SetBounds(18,92,302,left.Height-452);plan.Multiline=true;plan.WordWrap=true;
             plan.ScrollBars=ScrollBars.Vertical;plan.Font=new Font("Consolas",9.75f);
             plan.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Bottom;
             plan.MaxLength=2000000;left.Controls.Add(plan);
-            hint.SetBounds(18,left.Height-294,304,70);hint.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
+            hint.SetBounds(18,left.Height-354,304,70);hint.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
             hint.Font=new Font(Font.FontFamily,9.25f);left.Controls.Add(hint);
-            refine.SetBounds(18,left.Height-226,304,31);
+            direction.SetBounds(18,left.Height-286,310,30);
+            direction.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
+            captions.Add(direction,"Auto direction and corners");
+            direction.Text=Ui.T(captions[direction]);
+            direction.CheckedChanged+=delegate{SyncDirection();InvalidateModel(null,null);};
+            left.Controls.Add(direction);
+            refine.SetBounds(18,left.Height-256,304,31);
             refine.Text=Ui.T("Extra refinement at supports");
             refine.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
             refine.CheckedChanged+=InvalidateModel;
             left.Controls.Add(refine);
-            local.SetBounds(18,left.Height-195,304,30);
+            local.SetBounds(18,left.Height-225,304,30);
             local.Text=Ui.T("Local grading at supports and joints");
             local.Anchor=refine.Anchor;
             local.CheckedChanged+=delegate
@@ -179,6 +351,10 @@ namespace SmartMesher
                 InvalidateModel(null,null);
             };
             left.Controls.Add(local);
+            repair.Name="RepairEdges";repair.SetBounds(18,left.Height-195,310,30);
+            repair.Anchor=refine.Anchor;repair.CheckedChanged+=InvalidateModel;
+            captions.Add(repair,"Improve mesh along edges and openings");
+            repair.Text=Ui.T(captions[repair]);left.Controls.Add(repair);
             var target=Caption(left,"Target spacing (m)",18,left.Height-155,175,29);
             target.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
             step.SetBounds(202,left.Height-153,118,30);step.Text=Ui.F("{0:0.00}",0.6);step.Anchor=target.Anchor;left.Controls.Add(step);
@@ -186,7 +362,7 @@ namespace SmartMesher
             ButtonAt(left,build,"Build mesh",18,left.Height-111,302,Build,true);
             ButtonAt(left,export,"Export checked files…",18,left.Height-62,302,Save,false);
             build.Anchor=export.Anchor=target.Anchor;
-            summary.SetBounds(21,8,right.Width-42,43);summary.Font=new Font(Font.FontFamily,11,FontStyle.Bold);
+            summary.SetBounds(21,8,right.Width-204,43);summary.Font=new Font(Font.FontFamily,11,FontStyle.Bold);
             summary.TextAlign=ContentAlignment.MiddleLeft;summary.AutoEllipsis=true;
             summary.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
             right.Controls.Add(summary);
@@ -220,7 +396,15 @@ namespace SmartMesher
             toggle.Anchor=AnchorStyles.Right|AnchorStyles.Top;
             status.SetBounds(20,right.Height-50,right.Width-40,41);status.TextAlign=ContentAlignment.MiddleLeft;
             status.Anchor=AnchorStyles.Left|AnchorStyles.Bottom|AnchorStyles.Right;
-            status.ForeColor=Output.Teal;right.Controls.Add(status);canvas.Status=s=>status.Text=s;
+            status.ForeColor=Output.Teal;right.Controls.Add(status);
+            canvas.Status=s=>
+            {
+                if(s!=null)status.Text=s;
+                else if(canvas.Run!=null)DescribeEdge();
+                else if(Current!=null && Current.Repair!=null)RepairStatus();
+                else status.Text=Ui.T("Wheel to zoom   /   Double-click to fit");
+            };
+            MakeInspector(right);
             step.TextChanged+=InvalidateModel;plan.TextChanged+=InvalidateModel;
             UseLevels();
         }
@@ -242,6 +426,7 @@ namespace SmartMesher
             {
                 UpdateDescription(Current);
                 UpdateStatus();
+                DescribeEdge();
             }
             else
             {
@@ -268,7 +453,23 @@ namespace SmartMesher
         internal void ShowFloor()
         {
             UpdateStatus();
+            if(edges!=null)OpenEdges();
             canvas.Fit();
+        }
+        void RepairStatus()
+        {
+            if(Current.Repair==null)return;
+            if(Current.Input.Direction!=null && !Current.Repair.RolledBack)
+            {
+                var r=Current.Repair;
+                status.Text=Ui.F("U {0:0.##}°    /    Boundary flags {1} → {2} → {3}    /    See corners.csv",
+                    Current.Input.Angle,r.Before,r.FirstPass,r.After);
+                return;
+            }
+            var floors=canvas.AssemblyMode?Current.Floors.AsEnumerable():Current.Floors.Skip(canvas.Level).Take(1);
+            status.Text=Current.Repair.RolledBack?Ui.T("Verification failed. The original mesh was restored."):
+                Ui.F("Boundary runs improved {0}   /   Flagged cells {1} → {2}   /   See edge-repair.csv",
+                    floors.Sum(f=>f.Repair.Changed),floors.Sum(f=>f.Repair.Before),floors.Sum(f=>f.Repair.After));
         }
         void UpdateStatus()
         {
@@ -276,6 +477,7 @@ namespace SmartMesher
             if(canvas.AssemblyMode)
             {
                 status.Text=Ui.F("{0} level(s)   /   Green walls   •   Dark column axes   /   Wheel to zoom",Current.Floors.Count);
+                RepairStatus();
                 return;
             }
             var f=Current.Floors[canvas.Level];
@@ -284,9 +486,11 @@ namespace SmartMesher
             if(Current.Split>0)status.Text=Ui.F("Nested subdivision   /   {0} divisions per source edge   /   Check contacts.csv",Current.Split);
             if(Current.JunctionStudy!=null)status.Text=Ui.F("Local patches {0}/{1}   /   Joints improved {2}   /   FE change {3}   /   See junctions.csv",
                 Current.Floors.Sum(a=>a.Applied),Current.Floors.Sum(a=>a.Patches.Count),Current.JunctionStudy.Gains,Current.JunctionStudy.ElementDelta);
+            RepairStatus();
         }
         void ToggleView(object sender,EventArgs e)
         {
+            if(edges!=null)CloseEdges();
             canvas.AssemblyMode=!canvas.AssemblyMode;
             UpdateStatus();
             canvas.Fit();
@@ -304,7 +508,10 @@ namespace SmartMesher
         void InvalidateModel(object sender,EventArgs e)
         {
             if(updating)return;
+            if(edges!=null)CloseEdges();
+            inspect.Enabled=false;
             invalid=false;series.Enabled=false;
+            if(mode=="plan" && planLabel!=null)source.Text=Ui.T(planLabel);
             toggle.Visible=false;canvas.AssemblyMode=false;toggle.Text=Ui.T("3D joints");
             canvas.Mesh=null;canvas.Fit();export.Enabled=false;canvas.Level=0;
             levels.Visible=false;levels.Items.Clear();
@@ -345,6 +552,7 @@ namespace SmartMesher
             try
             {
                 UseWaitCursor=true;
+                SyncDirection();
                 Plan p;
                 if(mode=="demo")
                 {
@@ -352,16 +560,18 @@ namespace SmartMesher
                     using(var reader=new BinaryReader(stream))
                         p=Plan.Import(ScadLira.Reader.ReadBytes(reader.ReadBytes((int)stream.Length),ScadLira.Dialect.Lira));
                 }
-                else p=mode=="plan"?Plan.Parse(plan.Text):Plan.Load(file,mode);
-                local.Enabled=!p.Members.Stacked;
+                else p=mode=="plan"?Plan.Parse(plan.Text,direction.Checked):Plan.Load(file,mode);
+                local.Enabled=p.Paved==null && !p.Members.Stacked;
+                repair.Enabled=local.Enabled && !impliedRepair;
+                if(p.Members.Stacked)repair.Checked=false;
                 if(!local.Enabled)local.Checked=false;
-                refine.Enabled=p.Floors.Count==1 && !p.Members.Stacked && !local.Checked;
-                refine.Text=Ui.T(p.Members.Stacked?"Nested subdivision of existing rows":"Extra refinement at supports");
+                refine.Enabled=p.Paved==null && p.Floors.Count==1 && !p.Members.Stacked && !local.Checked;
+                refine.Text=Ui.T(p.Paved!=null?"Automatic corner grading":p.Members.Stacked?"Nested subdivision of existing rows":"Extra refinement at supports");
                 if(!refine.Enabled)refine.Checked=true;
-                var g=Grid.Build(p,ScadLira.Numbers.D(step.Text.Trim()),refine.Checked,local.Checked);
+                var g=Grid.Build(p,ScadLira.Numbers.D(step.Text.Trim()),refine.Checked,local.Checked,repair:repair.Checked);
                 UpdateDescription(g);
                 series.Enabled=true;
-                canvas.Mesh=g;canvas.Fit();export.Enabled=true;
+                canvas.Mesh=g;canvas.Fit();export.Enabled=inspect.Enabled=true;
                 toggle.Visible=p.Members.Contacts.Count>0;
                 levels.Visible=g.Floors.Count>1;
                 levels.SelectedIndex=g.Floors.Count>1?0:1;
@@ -377,7 +587,11 @@ namespace SmartMesher
             try
             {
                 ShowHint();
-                refine.Text=Ui.T(p.Members.Stacked?"Nested subdivision of existing rows":"Extra refinement at supports");
+                refine.Text=Ui.T(p.Paved!=null?"Automatic corner grading":p.Members.Stacked?"Nested subdivision of existing rows":"Extra refinement at supports");
+                if(mode=="plan" && p.Direction!=null)
+                    source.Text=Ui.F("Automatic U axis   /   {0:0.###}° from X",p.Angle);
+                else if(mode=="plan" && p.Paved!=null)source.Text=Ui.T("Fitted contour and bearing bands");
+                else if(mode=="plan")source.Text=Ui.T(planLabel);
                 if(mode!="plan")
                 {
                     plan.Text=(file==null?"beams.lira.txt":Path.GetFileName(file))+"\r\n\r\n"+

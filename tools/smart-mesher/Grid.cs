@@ -54,7 +54,9 @@ namespace SmartMesher
             return t>=0 && t<=1 && y>=BL+(BR-BL)*t && y<=TL+(TR-TL)*t;
         }
         public string Zone { get {return Border ? (Support?"rim+support":"rim") : (Support?"support":"span");} }
-        public bool Review { get {return Ratio > (Border||Support?1.6:2.0)+1e-8 || MinAngle<75-1e-7;} }
+        public bool RatioFlag {get{return Ratio>(Border||Support?1.6:2.0)+1e-8;}}
+        public bool AngleFlag {get{return MinAngle<75-1e-7 || MaxAngle>105+1e-7;}}
+        public bool Review {get{return RatioFlag || AngleFlag;}}
     }
 
     internal sealed class Grid
@@ -69,6 +71,7 @@ namespace SmartMesher
         public bool LocalMode;
         public int LocalRevision;
         public Junctions JunctionStudy;
+        public Perimeter Repair;
         // A signed index addresses one original strip across all connected levels.
         internal int Strip(double coordinate,bool alongU)
         {
@@ -102,17 +105,52 @@ namespace SmartMesher
         int[] nx,ny;
         Dictionary<double,int> ix,iy;
 
-        Grid(Plan p,double h,bool refine,Model model)
+        internal Grid(Plan p,double h,bool refine,Model model)
         {
             Input=p;Step=h;Refine=refine;Result=model;
             Floors.Add(this);
             Members.Contacts.AddRange(p.Members.Contacts.Select(c=>c.Copy()));
         }
-        public static Grid Build(Plan p,double h,bool refine=false,bool local=false,bool gradeTips=true,bool junctions=true)
+        public static Grid Build(Plan p,double h,bool refine=false,bool local=false,bool gradeTips=true,bool junctions=true,bool repair=false)
         {
+            if(p.Paved!=null)
+            {
+                Plan.Check(h>=.005 && h<=100,"Maximum step must be between 0.005 and 100 m.");
+                var result=new Grid(p,h,true,new Model());
+                p.Paved.Build(result);return result;
+            }
             int revision=!local?0:!gradeTips?1:!junctions?2:3;
+            Plan.Check(!repair || !p.Members.Stacked,"Perimeter repair is unavailable for nested wall rows.");
             var grid=BuildCore(p,h,refine,local,revision,null);
-            return revision==3?Junctions.Improve(grid):grid;
+            if(revision==3)grid=Junctions.Improve(grid);
+            if(!repair)return grid;
+            var prior=new Priority(grid);
+            try
+            {
+                foreach(var f in grid.Floors)
+                {
+                    f.Repair=new Perimeter(f,f.ids);
+                    f.Repair.Run();
+                }
+                if(grid.Floors.Any(f=>f.Repair.Moved!=0))
+                {
+                    grid.Balance.Clear();grid.LevelBalance.Clear();
+                    grid.VerifyResult();
+                    Perimeter.Verify(prior,new Priority(grid));
+                }
+                return grid;
+            }
+            catch(InvalidDataException ex)
+            {
+                // Restore the previously validated model, including its load audit.
+                grid=Build(p,h,refine,local,gradeTips,junctions,false);
+                foreach(var f in grid.Floors)
+                {
+                    f.Repair=new Perimeter(f,f.ids);
+                    f.Repair.Rollback(ex.Message);
+                }
+                return grid;
+            }
         }
         internal static Grid BuildCore(Plan p,double h,bool refine,bool local,int revision,Junctions.Change change)
         {
@@ -486,9 +524,6 @@ namespace SmartMesher
             foreach(var s in m.Supports) Result.Supports.Add(s.Key,s.Value);
             Result.Elements.AddRange(m.Elements.Where(e=>e.Type==51));
             var children=AllCells.ToLookup(c=>c.Shape.Parent);
-            foreach(var group in children.Where(set=>set.Key!=0))
-                Plan.Check(Numbers.Near(group.Sum(c=>c.Area),Geometry.Measure(m,m.Elements[group.Key-1])[0]),
-                    "Plate "+group.Key+" changed area during subdivision.");
             foreach(var l in m.Loads)
             {
                 if(l.Kind==0) Result.Loads.Add(l);
@@ -507,6 +542,14 @@ namespace SmartMesher
                 }
             }
             Plan.Check(Result.Elements.Count<=220000,"More than 220,000 output elements.");
+            VerifyResult();
+        }
+        void VerifyResult()
+        {
+            var m=Input.Original;
+            foreach(var group in AllCells.Where(c=>c.Shape.Parent!=0).GroupBy(c=>c.Shape.Parent))
+                Plan.Check(Numbers.Near(group.Sum(c=>c.Area),Geometry.Measure(m,m.Elements[group.Key-1])[0]),
+                    "Plate "+group.Key+" changed area during subdivision.");
             Result.Validate();
             VerifyLevelLoads();
             var before=m.Loads.ToLookup(l=>l.Case);

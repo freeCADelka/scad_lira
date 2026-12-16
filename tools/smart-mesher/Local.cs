@@ -213,7 +213,7 @@ namespace SmartMesher
         }
 
         // Four signed corner determinants, no assumption of parallel sides.
-        static bool Measure(Cell c,double[][] p,double step)
+        internal static bool Measure(Cell c,double[][] p,double step,double upper=105)
         {
             double shortest=double.MaxValue,longest=0;
             c.MinAngle=180;c.MaxAngle=0;c.Scaled=1;
@@ -232,7 +232,7 @@ namespace SmartMesher
             }
             c.Corners=p;c.Ratio=longest/shortest;
             c.BL=p[0][1];c.BR=p[1][1];c.TR=p[2][1];c.TL=p[3][1];
-            return longest<=step+.000011 && c.MaxAngle<=105.000001;
+            return longest<=step+.000011 && c.MaxAngle<=upper+.000001;
         }
     }
 }

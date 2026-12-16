@@ -1,0 +1,6 @@
+# Rectangular core, rotated end, skewed opening, support band
+plate 920000 .2 .35
+frame 10 -2 0 22
+contour 0 0 12 0 12 11 8 15 -2 5 0 3
+void 5 1 7 1.002 7 2 5 2
+bearing 1 2.8 11 2.8 .4

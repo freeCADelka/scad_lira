@@ -32,21 +32,22 @@ namespace SmartMesher
             string source=Path.Combine(dir,"original.lira.txt");
             Writer.Save(g.Input.Original,Dialect.Lira,source);
             File.WriteAllLines(Path.Combine(dir,"refinement.txt"),new[]{
-                g.LocalRevision==1?"Smart Mesher 0.7":g.LocalRevision==2?"Smart Mesher 0.7.1":"Smart Mesher 0.8",Numbers.F(g.Step),g.LocalMode?"local":g.Refine?"refine":"standard",
+                g.Repair!=null?"Smart Mesher 0.9":g.LocalRevision==1?"Smart Mesher 0.7":g.LocalRevision==2?"Smart Mesher 0.7.1":"Smart Mesher 0.8",Numbers.F(g.Step),g.LocalMode?"local":g.Refine?"refine":"standard",
                 Digest(source),Digest(Path.Combine(dir,"mesh.lira.txt"))});
         }
         internal static Grid Rebuild(string dir)
         {
             var settings=Path.Combine(dir,"refinement.txt");
-            Plan.Check(File.Exists(settings) && new FileInfo(settings).Length<500,"Select a 0.4 to 0.8 TXT export folder containing refinement.txt.");
+            Plan.Check(File.Exists(settings) && new FileInfo(settings).Length<500,"Select a 0.4 to 0.9 TXT export folder containing refinement.txt.");
             var lines=File.ReadAllLines(settings);
-            Plan.Check(lines.Length==5 && (lines[0]=="Smart Mesher 0.4" || lines[0]=="Smart Mesher 0.5" || lines[0]=="Smart Mesher 0.6" || lines[0]=="Smart Mesher 0.7" || lines[0]=="Smart Mesher 0.7.1" || lines[0]=="Smart Mesher 0.8") && new[]{"local","refine","standard"}.Contains(lines[2]),"Invalid refinement settings.");
+            bool repair=lines.Length==5 && lines[0]=="Smart Mesher 0.9";
+            Plan.Check(lines.Length==5 && (repair || lines[0]=="Smart Mesher 0.4" || lines[0]=="Smart Mesher 0.5" || lines[0]=="Smart Mesher 0.6" || lines[0]=="Smart Mesher 0.7" || lines[0]=="Smart Mesher 0.7.1" || lines[0]=="Smart Mesher 0.8") && new[]{"local","refine","standard"}.Contains(lines[2]),"Invalid refinement settings.");
             var initial=Path.Combine(dir,"original.lira.txt");var mesh=Path.Combine(dir,"mesh.lira.txt");
             Plan.Check(lines[3]==Digest(initial) && lines[4]==Digest(mesh),"Export file hash changed. Re-export from the original.");
             var input=Plan.Import(Reader.Read(initial,Dialect.Lira));
             Plan.Check(input.Original.Loads.Count!=0,"Comparison requires applied loads.");
             var g=Grid.Build(input,Numbers.D(lines[1]),lines[2]!="standard",lines[2]=="local",
-                lines[0]=="Smart Mesher 0.7.1" || lines[0]=="Smart Mesher 0.8",lines[0]=="Smart Mesher 0.8");
+                repair || lines[0]=="Smart Mesher 0.7.1" || lines[0]=="Smart Mesher 0.8",repair || lines[0]=="Smart Mesher 0.8",repair);
             Match(g.Result,Reader.Read(mesh,Dialect.Lira),"Rebuilt mesh");
             return g;
         }
@@ -94,8 +95,12 @@ namespace SmartMesher
         public static void Pair(Grid a,Grid b)
         {
             Match(a.Input.Original,b.Input.Original,"Original models");
-            Plan.Check(a.Refine==b.Refine && a.LocalRevision==b.LocalRevision,"Use the same refinement mode for both runs.");
+            Plan.Check(a.Refine==b.Refine && a.LocalRevision==b.LocalRevision && (a.Repair==null)==(b.Repair==null),"Use the same refinement mode for both runs.");
             Plan.Check(a.Step>b.Step && a.AllCells.Count()<b.AllCells.Count(),"Choose the coarse result first and a genuinely finer slab mesh second.");
+            CheckSize(a);
+        }
+        internal static void CheckSize(Grid a)
+        {
             var source=a.Input.Original;
             Plan.Check((long)(source.Nodes.Count*3+a.Members.Contacts.Count(c=>!c.IsWall)*6)*source.Cases.Count<=300000,
                 "This preview compares up to 300,000 scalar values per run.");
@@ -206,10 +211,12 @@ namespace SmartMesher
 
     internal static class Comparison
     {
-        internal static string[] Compare(IList<Sample> a,IList<Sample> b,Model source,TextWriter output)
+        internal static string[] Compare(IList<Sample> a,IList<Sample> b,Model source,TextWriter output,bool impact=false)
         {
             Plan.Check(a.Count>0 && a.Count==b.Count,"Different result selection sizes.");
-            output.WriteLine("case,kind,source_id,source_node,component,unit,x_m,y_m,z_m,coarse_id,coarse_section,fine_id,fine_section,coarse,fine,fine_minus_coarse,absolute_delta");
+            output.WriteLine(impact?
+                "case,kind,source_id,source_node,component,unit,x_m,y_m,z_m,before_id,before_section,after_id,after_section,before,after,after_minus_before,absolute_delta":
+                "case,kind,source_id,source_node,component,unit,x_m,y_m,z_m,coarse_id,coarse_section,fine_id,fine_section,coarse,fine,fine_minus_coarse,absolute_delta");
             var keys=new HashSet<string>();
             for(int i=0;i<a.Count;i++)
             {
@@ -220,27 +227,29 @@ namespace SmartMesher
                     left.Id+","+left.Section+","+right.Id+","+right.Section+","+
                     string.Join(",",new[]{left.Value,right.Value,delta,Math.Abs(delta)}.Select(Numbers.F)));
             }
-            var rows=new List<string>{"case,kind,component,unit,count,max_abs_delta,fine_peak_abs,delta_percent_of_fine_peak,source_id,source_node,coarse_at_max_delta,fine_at_max_delta"};
+            var rows=new List<string>{impact?
+                "case,kind,component,unit,count,max_abs_delta,before_peak_abs,delta_percent_of_before_peak,source_id,source_node,before_at_max_delta,after_at_max_delta":
+                "case,kind,component,unit,count,max_abs_delta,fine_peak_abs,delta_percent_of_fine_peak,source_id,source_node,coarse_at_max_delta,fine_at_max_delta"};
             foreach(var group in Enumerable.Range(0,a.Count).GroupBy(i=>new{a[i].Case,a[i].Kind,a[i].Component,a[i].Unit}))
             {
                 int k=group.OrderByDescending(i=>Math.Abs(a[i].Value-b[i].Value)).First();
-                double peak=group.Max(i=>Math.Abs(b[i].Value)),delta=Math.Abs(a[k].Value-b[k].Value);
+                double peak=group.Max(i=>Math.Abs((impact?a:b)[i].Value)),delta=Math.Abs(a[k].Value-b[k].Value);
                 var s=a[k];
                 rows.Add(s.Case+","+s.Kind+","+s.Component+","+s.Unit+","+group.Count()+","+Numbers.F(delta)+","+Numbers.F(peak)+","+
                     (peak>1e-10?Numbers.F(100*delta/peak):"")+","+s.Source+","+s.Node+","+Numbers.F(s.Value)+","+Numbers.F(b[k].Value));
             }
             return rows.ToArray();
         }
-        internal static string[] WritePair(string tmp,SolvedMesh a,SolvedMesh b,IList<Sample> first,IList<Sample> second)
+        internal static string[] WritePair(string tmp,SolvedMesh a,SolvedMesh b,IList<Sample> first,IList<Sample> second,bool impact=false)
         {
             string[] summary;
             using(var w=new StreamWriter(Path.Combine(tmp,"samples.csv"),false,new UTF8Encoding(true)))
-                summary=Compare(first,second,a.Grid.Input.Original,w);
+                summary=Compare(first,second,a.Grid.Input.Original,w,impact);
             File.WriteAllLines(Path.Combine(tmp,"summary.csv"),summary);
-            var report=new StringBuilder("# Mesh comparison / LIRA-SAPR 2024\r\n\r\n");
+            var report=new StringBuilder(impact?"# Perimeter repair impact / LIRA-SAPR 2024\r\n\r\n":"# Mesh comparison / LIRA-SAPR 2024\r\n\r\n");
             foreach(var run in new[]{a,b})
             {
-                report.AppendLine("## "+run.Name).AppendLine(run.Grid.Summary()).AppendLine();
+                report.AppendLine("## "+(impact?(run==a?"Before / ":"After / "):"")+run.Name).AppendLine(run.Grid.Summary()).AppendLine();
                 report.AppendLine("Target spacing in m = "+Numbers.F(run.Grid.Step));
                 report.AppendLine("Solver input SHA-256 = "+run.InputHash);
                 report.AppendLine("Protocol SHA-256 = "+SolvedMesh.Digest(run.Protocol));
@@ -250,8 +259,9 @@ namespace SmartMesher
             string result=first.Count+" paired values in "+(summary.Length-1)+" groups.";
             report.AppendLine(result).AppendLine();
             report.AppendLine("Translations in mm use global axes. Member N and Qz are in tf and My is in tf m, in the original local axes. Match points by original member and end node.");
-            report.AppendLine("The summary divides the largest absolute difference by the largest fine magnitude within each case, member kind and component. Percentages are blank for peaks at or below 1e-10 in the reported unit.");
-            report.AppendLine().AppendLine("| Case | Kind | Component | Unit | Max absolute change | Fine peak | Change / peak (%) | Source ID | Node |");
+            report.AppendLine("The summary divides the largest absolute difference by the largest "+(impact?"pre-repair":"fine")+" magnitude within each case, member kind and component. Percentages are blank for peaks at or below 1e-10 in the reported unit.");
+            if(impact)report.AppendLine("Both runs have the same topology and spacing. Only interior node coordinates changed. The solver build and exported header options matched. The signed difference is after minus before. This test does not measure convergence.");
+            report.AppendLine().AppendLine("| Case | Kind | Component | Unit | Max absolute change | "+(impact?"Before peak":"Fine peak")+" | Change / peak (%) | Source ID | Node |");
             report.AppendLine("| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |");
             foreach(var line in summary.Skip(1))
             {
@@ -261,7 +271,7 @@ namespace SmartMesher
                 report.AppendLine("| "+string.Join(" | ",new[]{0,1,2,3,5,6,7,8,9}.Select(k=>fields[k]))+" |");
             }
             report.AppendLine();
-            report.AppendLine("Review the full samples.csv. Two resolutions cannot prove convergence. Shell stresses, reactions and interior beam extrema are outside this comparison.");
+            report.AppendLine("Review the full samples.csv. "+(impact?"":"Two resolutions cannot prove convergence. ")+"Shell stresses, reactions and interior beam extrema are outside this comparison.");
             File.WriteAllText(Path.Combine(tmp,"comparison.md"),report.ToString());
             return summary;
         }

@@ -1,0 +1,8 @@
+# Two 29 degree slopes. Use local grading at 0.58 m to inspect remaining warnings.
+plate 3000000 .2 .3
+frame 12 7 3 69
+outline 0 2.217236 4 0 8 2.217236 8 11 4 13.217236 0 11
+column 1.65 5.05 .5 .6
+column 6.35 5.05 .5 .6
+wall 2 6.4 6 6.4
+opening 3.2 4.65 4.8 5.9

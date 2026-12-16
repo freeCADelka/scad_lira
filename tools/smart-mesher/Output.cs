@@ -23,7 +23,7 @@ namespace SmartMesher
                 (float)((bounds.Y+bounds.Height*.5-p.Y)/s+h/2+g.ViewBottom));
         }
 
-        public static void Draw(Graphics ctx,Grid g,Rectangle bounds,Cell selected)
+        public static void Draw(Graphics ctx,Grid g,Rectangle bounds,Cell selected,EdgeRun run=null)
         {
             double w=g.Us.Last()-g.Us[0],h=g.ViewTop-g.ViewBottom;
             double s=Math.Min(bounds.Width/w,bounds.Height/h);
@@ -71,6 +71,7 @@ namespace SmartMesher
                     ctx.FillRectangle(brush,b.Left-6,b.Top-6,12,12);
                     ctx.DrawRectangle(Pens.White,b.Left-4,b.Top-4,8,8);
                 }
+                if(run!=null)run.Draw(ctx,x,y);
             }
         }
 
@@ -109,7 +110,7 @@ namespace SmartMesher
             Plan.Check(check.Passed,"Failed to read back "+key+" archive: "+string.Join(" ",check.Issues.Take(3)));
             check.Write(Path.Combine(dir,key+"-readback.csv"));
         }
-        public static void Export(Grid g,string name)
+        public static void Export(Grid g,string name,Action<string> addFiles=null)
         {
             string dir=Path.GetFullPath(name).TrimEnd(Path.DirectorySeparatorChar);
             Plan.Check(!File.Exists(dir) && !Directory.Exists(dir),"Choose a new output directory. Existing exports are protected.");
@@ -160,15 +161,35 @@ namespace SmartMesher
                 File.WriteAllLines(Path.Combine(tmp,"level-balance.csv"),new[]{"case,z_min_m,z_max_m,side,applications,Fx_tf,Fy_tf,Fz_tf,Mx_tf_m,My_tf_m,Mz_tf_m"}.Concat(g.LevelBalance));
                 if(g.LocalMode)File.WriteAllLines(Path.Combine(tmp,"patches.csv"),
                     new[]{"z_m,center_u_m,center_v_m,status,offset_fraction,kind,axial_shift_m,front_ratio_before,front_ratio_after"}.Concat(g.Floors.SelectMany(f=>f.Patches)));
+                EdgeRun.Save(g,tmp);
+                if(g.Repair!=null)Perimeter.Save(g,tmp);
+                if(g.Input.Direction!=null)g.Input.Direction.Save(g,tmp);
                 if(g.JunctionStudy!=null)g.JunctionStudy.Save(tmp);
                 var notes=new StringBuilder();
 
                 notes.AppendLine("# Smart Mesher / geometric checks").AppendLine().AppendLine(g.Summary()).AppendLine();
                 notes.AppendLine("Total boundary length including cutouts in metres = "+g.Floors.Sum(f=>f.Rim).ToString("0.########",CultureInfo.InvariantCulture));
+                if(g.Input.Direction!=null)
+                {
+                    notes.AppendLine("Automatic direction. Global U bearing in degrees from +X = "+Numbers.F(g.Input.Angle)+
+                        ". See [direction.csv](direction.csv) and [corner checks](corners.csv). The preview uses the selected local axes.");
+                    if(g.Repair!=null)notes.AppendLine("Boundary flags after the first pass = "+g.Repair.FirstPass+
+                        ". After local alignment = "+g.Repair.After+". Nodes adjusted during local alignment = "+g.Repair.Steered+".");
+                }
+                if(g.Repair!=null)
+                {
+                    if(g.JunctionStudy!=null)notes.AppendLine("The junction pass in edge-checks.csv precedes perimeter repair. Use edge-inspection.csv for the final mesh.");
+                    notes.AppendLine("Perimeter repair improved "+g.Floors.Sum(f=>f.Repair.Changed)+" runs. Flagged boundary cells changed from "+
+                        g.Floors.Sum(f=>f.Repair.Before)+" to "+g.Floors.Sum(f=>f.Repair.After)+". See [edge-repair.csv](edge-repair.csv).");
+                    if(g.Repair.RolledBack)notes.AppendLine("The final verification failed. The export keeps the validated mesh from before perimeter repair. "+g.Repair.Reason);
+                }
+                notes.AppendLine("See [edge-inspection.csv](edge-inspection.csv) for the ranked boundary runs and selected elements on each level.");
+                notes.AppendLine("See [edge-warnings.csv](edge-warnings.csv) for each flagged boundary element in inspector order. X and Y are the mean global coordinates of its four nodes.");
                 if(g.LocalMode)notes.AppendLine("Local grading applied at "+g.Floors.Sum(f=>f.Applied)+" of "+g.Floors.Sum(f=>f.Patches.Count)+" support zones. See patches.csv for the two front cells at each free wall tip and any skipped zones.");
+                else if(g.Input.Paved!=null)notes.AppendLine("Fitted contour. Graded opening stations and boundary optimization are automatic. The step is a target. Q1 to Q4 identify local sides.");
                 else if(g.Split==0)notes.AppendLine("Enhanced support refinement = "+(g.Refine?"on":"off")+".");
                 if(g.JunctionStudy!=null)
-                    notes.AppendLine("Wall junctions and columns improved = "+g.JunctionStudy.Gains+". Change in element count = "+g.JunctionStudy.ElementDelta+
+                    notes.AppendLine("Wall junctions and columns improved in the initial grading pass = "+g.JunctionStudy.Gains+". Change in element count = "+g.JunctionStudy.ElementDelta+
                         ". See [junctions.csv](junctions.csv), [edge-checks.csv](edge-checks.csv) and [strip-trials.csv](strip-trials.csv).");
                 notes.AppendLine("Slab levels = "+g.Floors.Count+". See levels.csv for overlapping perimeter and support counts.");
                 notes.AppendLine().AppendLine("| Level | Z (m) | Quads | Area (m²) | Boundary (m) | Review |").AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
@@ -195,6 +216,7 @@ namespace SmartMesher
                 notes.AppendLine("Check the exported model in the destination solver. Review materials, support idealization and convergence separately.");
                 foreach(var note in g.Result.Notes) notes.AppendLine("- "+note);
                 File.WriteAllText(Path.Combine(tmp,"report.md"),notes.ToString());
+                if(addFiles!=null)addFiles(tmp);
                 Directory.Move(tmp,dir);
             }
             finally
@@ -211,6 +233,15 @@ namespace SmartMesher
         {
             try
             {
+                if(args.Length>0 && args[0]=="adapt"){Paving.Adapt(args);return 0;}
+                if(args.Length>0 && args[0]=="converge")
+                {
+                    Plan.Check((args.Length==4 || args.Length==5),"smart-mesher converge MANIFEST NEW.csv PERCENT [PROPERTY]");
+                    int filter=args.Length==5?int.Parse(args[4]):0;
+                    Plan.Check(args.Length==4 || filter>0,"Expected a positive property number.");
+                    MomentTrend.Run(args[1],args[2],Numbers.D(args[3]),filter);
+                    Console.WriteLine("Plate moment changes: "+args[2]);return 0;
+                }
                 double limit=Choice.DefaultLimit;
                 if(args.Length>=6 && (args[0]=="series" || args[0]=="compare") && args.Last().StartsWith("--limit=",StringComparison.Ordinal))
                 {
@@ -219,19 +250,29 @@ namespace SmartMesher
                     args=args.Take(args.Length-1).ToArray();
                     Plan.Check(args[0]=="compare" || args.Skip(5).Contains("--solve"),"Use --limit only with solved runs.");
                 }
-                if(args.Length>0 && args[0]=="series")
+                if(args.Length>0 && args[0]=="impact-read")
                 {
-                    Plan.Check(args.Length>=5 && args.Length<=7 &&
-                        args.Skip(5).All(a=>a=="--refine" || a=="--local" || a=="--solve") &&
+                    Plan.Check(args.Length==6,"smart-mesher impact-read BEFORE SOLVER1.txt AFTER SOLVER2.txt NEW_FOLDER");
+                    var rows=RepairImpact.Read(args.Skip(1).Take(4).ToArray(),args[5]);
+                    Console.WriteLine((rows.Length-1)+" groups. See comparison.md in "+args[5]);
+                    return 0;
+                }
+                if(args.Length>0 && (args[0]=="series" || args[0]=="impact"))
+                {
+                    bool impact=args[0]=="impact";
+                    Plan.Check(args.Length>=5 && args.Length<=8 && (!impact || !args.Skip(5).Contains("--repair")) &&
+                        args.Skip(5).All(a=>a=="--refine" || a=="--local" || a=="--repair" || a=="--auto-direction" || a=="--solve") &&
                         args.Skip(5).Distinct().Count()==args.Length-5 && !(args.Contains("--refine") && args.Contains("--local")),
-                        "smart-mesher series plan|lira|scad INPUT \"0.60 0.40 0.25\" NEW_FOLDER [--refine|--local] [--solve] [--limit=5]");
+                        impact?"smart-mesher impact plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine|--local] [--auto-direction] [--solve]":
+                        "smart-mesher series plan|lira|scad INPUT \"0.60 0.40 0.25\" NEW_FOLDER [--refine|--local] [--repair|--auto-direction] [--solve] [--limit=5]");
                     bool solve=args.Skip(5).Contains("--solve");
-                    var input=Plan.Load(args[2],args[1]);
+                    var input=Plan.Load(args[2],args[1],args.Skip(5).Contains("--auto-direction"));
                     Plan.Check(!solve || (input.Recipe==null && input.Original.Loads.Count>0),"Automatic solution requires a loaded TXT model.");
                     var series=Series.Prepare(input,args[3],args.Skip(5).Contains("--refine"),args.Skip(5).Contains("--local"),
-                        args[4],i=>Console.WriteLine("Building mesh "+(i+1)),System.Threading.CancellationToken.None);
+                        args[4],i=>Console.WriteLine("Building mesh "+(i+1)),System.Threading.CancellationToken.None,args.Skip(5).Contains("--repair") || input.Direction!=null,impact);
                     Console.WriteLine("See series.csv in "+series.Folder);
-                    Console.WriteLine(series.Geometry.Message(false));
+                    Console.WriteLine(impact?"Moved interior nodes = "+series.Moved+". See repair.md.":series.Geometry.Message(false));
+                    if(impact && series.Moved==0){Console.WriteLine("No nodes moved. A second analysis is unnecessary.");return 0;}
                     if(solve)Console.WriteLine(series.Solve(i=>Console.WriteLine(i<series.Items.Count?"Solving mesh "+(i+1):"Comparing results"),System.Threading.CancellationToken.None,limit));
                     return 0;
                 }
@@ -242,13 +283,20 @@ namespace SmartMesher
                     Console.WriteLine(Study.Run(args.Skip(1).Take(args.Length-2).ToArray(),args.Last(),new Choice(true,limit)));
                     return 0;
                 }
-                Plan.Check(args.Length==4 || (args.Length==5 && (args[4]=="--refine" || args[4]=="--local")),"smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine|--local]");
-                var grid=Grid.Build(Plan.Load(args[1],args[0]),Numbers.D(args[2]),args.Length==5,args.Length==5 && args[4]=="--local");
+                var flags=args.Skip(4).ToArray();
+                Plan.Check(args.Length>=4 && flags.All(a=>a=="--local" || a=="--refine" || a=="--repair" || a=="--auto-direction") &&
+                    flags.Distinct().Count()==flags.Length && !(flags.Contains("--local") && flags.Contains("--refine")),
+                    "smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine|--local] [--repair|--auto-direction]");
+                var grid=Grid.Build(Plan.Load(args[1],args[0],flags.Contains("--auto-direction")),Numbers.D(args[2]),flags.Contains("--refine"),flags.Contains("--local"),repair:flags.Contains("--repair") || flags.Contains("--auto-direction"));
                 Output.Export(grid,args[3]);
                 Console.WriteLine(grid.Floors.Count+" level(s)   |   "+grid.Summary());
+                if(grid.Input.Direction!=null)Console.WriteLine("U axis in degrees = "+Numbers.F(grid.Input.Angle)+"   |   See direction.csv");
                 if(grid.LocalMode)Console.WriteLine("Local patches applied: "+grid.Floors.Sum(f=>f.Applied)+" of "+grid.Floors.Sum(f=>f.Patches.Count));
                 if(grid.JunctionStudy!=null)Console.WriteLine("Improved junctions and columns = "+grid.JunctionStudy.Gains+
                     "   |   FE change = "+grid.JunctionStudy.ElementDelta+"   |   See junctions.csv and edge-checks.csv");
+                if(grid.Repair!=null)Console.WriteLine(grid.Repair.RolledBack?"Repair rolled back after verification.":
+                    "Improved runs = "+grid.Floors.Sum(f=>f.Repair.Changed)+"   |   Boundary flags = "+grid.Floors.Sum(f=>f.Repair.Before)+
+                    " -> "+grid.Floors.Sum(f=>f.Repair.After)+"   |   See edge-repair.csv");
                 Console.WriteLine("See report.md and quality.csv in "+args[3]);
                 return 0;
             }

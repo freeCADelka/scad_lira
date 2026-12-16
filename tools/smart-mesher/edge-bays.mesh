@@ -1,0 +1,16 @@
+# Rotated slab with a recessed entrance, two shafts, three wall junctions and four piers.
+frame 0 0 3.2 17
+plate 3000000 0.2 0.28
+polygon 0 0 8 0 8 3 16 3 16 0 24 0 24 14 18 16 12 14 6 16 0 14
+opening 6 7 8 9
+opening 16 7 18 9
+wall 2 6 7 6
+wall 4 3 4 6
+wall 10 6 14 6
+wall 12 4 12 10
+wall 19 6 22 6
+wall 19 6 19 9
+column 2 2 0.8 0.5
+column 22 2 0.8 0.5
+column 6 10 0.8 0.5
+column 18 10 0.8 0.5

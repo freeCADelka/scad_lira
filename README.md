@@ -7,15 +7,17 @@ Choose the job you need to do. Each application runs independently, includes a c
 | **01　[Model Converter](tools/converter/)** | **02　[Smart Mesher](tools/smart-mesher/)** |
 | :--- | :--- |
 | [![Model Converter for SCAD and LIRA](tools/converter/desktop.png)](tools/converter/) | [![Smart Mesher showing three connected levels](tools/smart-mesher/desktop.png)](tools/smart-mesher/) |
-| **Available · Preview 0.1.0** | **Available · Preview 0.7.1** |
-| Exchange linear static TXT models between SCAD Office and LIRA-SAPR. Compare applications, forces and moments by case. | Build all-quad plans, refine slabs with beams and walls, and grade cells near columns and free wall ends. Rank 2–6 meshes by perimeter and support quality, check loads by level and compare matching results in LIRA-SAPR 2024. |
+| **Available · Preview 0.1.0** | **Available · Preview 0.14.0** |
+| Exchange linear static TXT models between SCAD Office and LIRA-SAPR. Compare applications, forces and moments by case. | Build all-quad slab plans and connected models. Fit convex wings, grade opening corners and refine selected zones using solved LIRA plate moments. Inspect boundary and bearing cells, audit loads and compare result changes. |
 | **[Download Converter for Windows](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip)** · [Guide](tools/converter/) | **[Download Smart Mesher for Windows](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip)** · [Guide](tools/smart-mesher/) |
 
 ### Get started
 
 Extract the ZIP for the tool you want. Launch **ScadLira.exe** to convert a model or **SmartMesher.exe** to generate a mesh. Both previews require .NET Framework 4.8 and are unsigned. Start with the included synthetic examples.
 
-In Smart Mesher, try **Plan** for local grading or **Compare LIRA results → Show solved example** to explore a three-mesh study and adjust the change limit offline. Choose **Mesh series** to prepare several spacings from one source. Automatic analysis and result reading require a local LIRA-SAPR 2024 installation.
+In Smart Mesher, open [the fitted contour example](tools/smart-mesher/wings.mesh) at 0.30 m to try the contour generator. Use **Adaptive mesh…** with matching plate moment results to refine a solved plate. Reapply and check loads, springs and restraints before the next solve. The console converge command compares mean, percentile and peak plate moments across runs.
+
+Open [the wall intersection example](tools/smart-mesher/junctions.mesh) with local grading enabled at 0.60 m or **Compare LIRA results → Show solved example** to explore a three-mesh study and adjust the change limit offline. Choose **Mesh series** to prepare several spacings from one source. Automatic analysis and result reading require a local LIRA-SAPR 2024 installation.
 
 Smart Mesher can export a pair of TXT files. To check a solver import separately, export the imported scheme again and use **Compare two exports** in Model Converter. Compare the same refinement level. Element IDs change when a plate is subdivided.
 
