@@ -4,7 +4,7 @@
 
 **Available · Preview 0.1.0 · Windows x64**
 
-[Download Model Converter](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip) · [Checksums](../../downloads/SHA256.md) · [Smart Mesher](../smart-mesher/)
+[Download Model Converter](https://github.com/freeCADelka/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip) · [Checksums](../../downloads/SHA256.md) · [Smart Mesher](../smart-mesher/)
 
 Convert structural models between **SCAD Office** and **LIRA-SAPR** on Windows. Verify forces and moments by load case and catch changes in where loads are applied, even when the totals stay the same.
 

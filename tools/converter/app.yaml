@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "model-converter",
+  "name": "Model Converter",
+  "description": "Обмен поддерживаемыми линейно-статическими текстовыми моделями SCAD/LIRA с аудитом явных нагрузок.",
+  "categories": [
+    "structural",
+    "bim",
+    "integrations"
+  ],
+  "type": "desktop",
+  "status": "experimental",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "language": [
+    "c#"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "risk_level": 2,
+  "maintainers": [
+    "jatvardur28"
+  ],
+  "integrations": [
+    "SCAD Office text exchange",
+    "LIRA-SAPR text exchange",
+    "LIRA-SAPR 2024 COM (optional)"
+  ],
+  "permissions": {
+    "network": false,
+    "filesystem_read": "user_selected",
+    "filesystem_write": "user_selected",
+    "external_processes": true,
+    "telemetry": false
+  },
+  "engineering": {
+    "standards": [],
+    "methodology": "tools/converter/README.md",
+    "validation_status": "not_validated"
+  },
+  "ai": {
+    "assisted_development": true
+  },
+  "repository": "https://github.com/freeCADelka/scad_lira",
+  "documentation": "https://github.com/freeCADelka/scad_lira/tree/main/tools/converter"
+}

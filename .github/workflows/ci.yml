@@ -1,0 +1,31 @@
+name: Windows build
+"on":
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows-build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and test Model Converter (.NET Framework)
+        shell: cmd
+        run: test.cmd
+      - name: Build and test Smart Mesher (.NET Framework)
+        shell: cmd
+        run: tools\smart-mesher\build.cmd test
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Create preview packages and provenance
+        run: python scripts/package_release.py --output release-artifacts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-preview-${{ github.sha }}
+          path: release-artifacts/*
+          retention-days: 7

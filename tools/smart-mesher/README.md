@@ -1,4 +1,4 @@
-[SCAD LIRA Toolbox](https://github.com/jatvardur28/scad_lira) / **02** / Mesh generation
+[SCAD LIRA Toolbox](https://github.com/freeCADelka/scad_lira) / **02** / Mesh generation
 
 # Smart Mesher
 
@@ -38,7 +38,7 @@ The second command is an offline postprocessor. Provide at least three lines of 
 
 Output reports the area-weighted mean and 95th percentile of the larger absolute principal moment, the peak and its FE number, and absolute percentage changes relative to the previous run. A zero baseline followed by nonzero values requires review. Both consecutive pairs must meet the specified threshold. This diagnostic cannot establish convergence at singularities or replace engineering checks. Native SPF extraction, load projection and the LIRA solver are external to this CLI.
 
-[Model Converter](https://github.com/jatvardur28/scad_lira/tree/main/tools/converter)
+[Model Converter](https://github.com/freeCADelka/scad_lira/tree/main/tools/converter)
 
 Generate an all-quad slab plan or refine connected floors, beams, walls and columns from a static text model. Review the joints in 3D, select an elevation to inspect the mesh and compare load totals before and after subdivision. Files stay local.
 
@@ -213,7 +213,7 @@ The outline accepts 4–512 vertices. Either chain may have inward or outward be
 
 ### TXT input limits
 
-In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must follow the [static exchange profile](https://github.com/jatvardur28/scad_lira/blob/main/docs/format.md). Smart Mesher accepts a **narrower** subset.
+In **Open file** choose the SCAD or LIRA TXT filter explicitly. The source must follow the [static exchange profile](https://github.com/freeCADelka/scad_lira/blob/main/docs/format.md). Smart Mesher accepts a **narrower** subset.
 
 - One connected horizontal region per elevation, with 1–64 slab levels and rectangular type 44 plates along global +X and +Y. Optional one-node springs are supported.
 - Each pair of adjacent elevations needs at least one connecting type 10 bar or type 44 wall. Use vertical bars, axis-aligned rectangular wall panels and shared source node IDs. Split members at every slab elevation. A single additional tier can extend below the lowest or above the highest slab. Exterior wall panels must share a common end elevation on each side.
@@ -436,4 +436,4 @@ For `compare` or `series` with `--solve`, put the optional `--limit=5` argument 
 
 The multi-level, setback, faceted, courtyard, rotated and spring-supported slab examples passed an independent geometry check on serialized coordinates and connectivity. Live SCAD import remains unverified. Check the solver model separately after import.
 
-[Previous 0.6 guide and test set](https://github.com/jatvardur28/scad_lira/tree/7edf9878a90e4ca8d930032ca5c75ae488bfe120/tools/smart-mesher) · [0.5 guide and test set](https://github.com/jatvardur28/scad_lira/tree/da34b51a48189ee76492d200960e524e1b975594/tools/smart-mesher) · [0.4 guide and test set](https://github.com/jatvardur28/scad_lira/tree/55985c7da36b16644ee840d154277591b1b9ee7a/tools/smart-mesher) · [0.3 guide and test set](https://github.com/jatvardur28/scad_lira/tree/d259ecd225fcdc852e1d62655583edd2773dd59b/tools/smart-mesher) · [0.2 guide and test set](https://github.com/jatvardur28/scad_lira/tree/687ebf022d72ac1a87f1fa3058dbd6d0ff23fdbe/tools/smart-mesher) · [0.1 guide and test set](https://github.com/jatvardur28/scad_lira/tree/b49ea3362c5919f5ea747c652bd320b82da54624/tools/smart-mesher)
+[Previous 0.6 guide and test set](https://github.com/freeCADelka/scad_lira/tree/7edf9878a90e4ca8d930032ca5c75ae488bfe120/tools/smart-mesher) · [0.5 guide and test set](https://github.com/freeCADelka/scad_lira/tree/da34b51a48189ee76492d200960e524e1b975594/tools/smart-mesher) · [0.4 guide and test set](https://github.com/freeCADelka/scad_lira/tree/55985c7da36b16644ee840d154277591b1b9ee7a/tools/smart-mesher) · [0.3 guide and test set](https://github.com/freeCADelka/scad_lira/tree/d259ecd225fcdc852e1d62655583edd2773dd59b/tools/smart-mesher) · [0.2 guide and test set](https://github.com/freeCADelka/scad_lira/tree/687ebf022d72ac1a87f1fa3058dbd6d0ff23fdbe/tools/smart-mesher) · [0.1 guide and test set](https://github.com/freeCADelka/scad_lira/tree/b49ea3362c5919f5ea747c652bd320b82da54624/tools/smart-mesher)

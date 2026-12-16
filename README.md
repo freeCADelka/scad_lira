@@ -1,3 +1,5 @@
+**English** | [Русский](README.ru.md)
+
 # SCAD LIRA · Structural Engineering Toolbox
 
 **Windows x64** · **2 tools available** · [All tools and development plans](ROADMAP.md) · [Verify downloads](downloads/SHA256.md)
@@ -9,7 +11,7 @@ Choose the job you need to do. Each application runs independently, includes a c
 | [![Model Converter for SCAD and LIRA](tools/converter/desktop.png)](tools/converter/) | [![Smart Mesher showing three connected levels](tools/smart-mesher/desktop.png)](tools/smart-mesher/) |
 | **Available · Preview 0.1.0** | **Available · Preview 0.14.0** |
 | Exchange linear static TXT models between SCAD Office and LIRA-SAPR. Compare applications, forces and moments by case. | Build all-quad slab plans and connected models. Fit convex wings, grade opening corners and refine selected zones using solved LIRA plate moments. Inspect boundary and bearing cells, audit loads and compare result changes. |
-| **[Download Converter for Windows](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip)** · [Guide](tools/converter/) | **[Download Smart Mesher for Windows](https://github.com/jatvardur28/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip)** · [Guide](tools/smart-mesher/) |
+| **[Download Converter for Windows](https://github.com/freeCADelka/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip)** · [Guide](tools/converter/) | **[Download Smart Mesher for Windows](https://github.com/freeCADelka/scad_lira/raw/refs/heads/main/downloads/SmartMesher-windows-x64.zip)** · [Guide](tools/smart-mesher/) |
 
 ### Get started
 
@@ -46,3 +48,14 @@ Clone the entire repository. Run the command for the desired tool at the reposit
 The original root scripts still build and test Model Converter. Both builds use the .NET Framework C# compiler, write to `bin\` and need no NuGet packages.
 
 Please report issues with small, anonymized examples. Keep private engineering data out of public issues and pull requests.
+
+
+### Open source and releases
+
+Original project materials are licensed under [Apache-2.0](LICENSE); see [third-party notices](THIRD_PARTY_NOTICES.md).
+[Official Preview releases](https://github.com/freeCADelka/scad_lira/releases) carry independent converter-v*
+and smart-mesher-v* tags, SHA256 and build provenance. Existing downloads/ paths remain available.
+[Contributing in English](CONTRIBUTING.en.md) · [Security in English](SECURITY.en.md)
+· [Codex-assisted development](docs/ai-assisted-development.md) · [Manual integration acceptance](docs/manual-integration.md).
+The project has not received OpenAI program support or Codex Security access. Independent engineering
+verification remains outstanding; passing software tests does not establish design validity.
