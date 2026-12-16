@@ -21,3 +21,12 @@
 *.zip
 !downloads/ScadLira-windows-x64.zip
 !downloads/SmartMesher-windows-x64.zip
+
+# Infrastructure and reproducible release outputs
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+release-artifacts/
+.env
+.env.*

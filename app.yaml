@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "scad-lira-toolbox",
+  "name": "SCAD LIRA Structural Engineering Toolbox",
+  "description": "Два самостоятельных приложения для обмена моделями и построения сеток.",
+  "categories": [
+    "structural",
+    "bim",
+    "integrations"
+  ],
+  "type": "cli",
+  "status": "experimental",
+  "version": "0.14.0",
+  "license": "Apache-2.0",
+  "language": [
+    "c#"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "risk_level": 2,
+  "maintainers": [
+    "jatvardur28"
+  ],
+  "integrations": [],
+  "permissions": {
+    "network": false,
+    "filesystem_read": "user_selected",
+    "filesystem_write": "user_selected",
+    "external_processes": true,
+    "telemetry": false
+  },
+  "engineering": {
+    "standards": [],
+    "methodology": null,
+    "validation_status": "not_validated"
+  },
+  "ai": {
+    "assisted_development": true
+  },
+  "repository": "https://github.com/freeCADelka/scad_lira",
+  "documentation": null
+}
