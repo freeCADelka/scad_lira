@@ -28,7 +28,7 @@ jobs:
           if errorlevel 1 exit /b 1
           call tools\smart-mesher\build.cmd
           if errorlevel 1 exit /b 1
-      - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
         with:
           upload: false
           output: codeql-results
