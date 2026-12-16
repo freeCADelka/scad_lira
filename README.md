@@ -1,5 +1,3 @@
-**English** | [Русский](README.ru.md)
-
 # SCAD LIRA · Structural Engineering Toolbox
 
 **Windows x64** · **2 tools available** · [All tools and development plans](ROADMAP.md) · [Verify downloads](downloads/SHA256.md)
