@@ -2,9 +2,9 @@
 
 # Smart Mesher
 
-**Experimental preview 0.18.0 · Windows x64** · Published download 0.14.0
+**Experimental preview 0.19.0 · Windows x64** · Published download 0.14.0
 
-The development build passes 426 automated checks, including direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 437 automated checks, including strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
 
 ### Adaptive mesh from solved plate moments
 
@@ -22,6 +22,22 @@ The adaptive mode accepts a single contour plan and the corresponding Q4 plate r
 The indicator adds 0.65 times the largest absolute jump across an edge to the larger absolute principal moment. Cells at 90% or more of the maximum seed the patch. These are selection heuristics. The program evaluates two vertex colours at two buffer widths, then prioritizes boundary and bearing quality. The new geometry has shared edge midpoints and all-quad transitions. Geometry-only export remains the default. Reapply and verify loads, restraints and springs unless you explicitly request transfer.
 
 Inspect adaptive.csv for source IDs, adaptive-inputs.txt for input hashes and rounded-review.csv for severe shape flags on coordinates rounded to five decimal places. Compare with the real solver input. Further refinement can increase a point peak at a sharp corner even while fixed-area averages stabilize.
+
+#### Boundary strips and bearing quality in 0.19
+
+After span repair the adaptive tool attempts to reduce ordinary shape warnings. It skips this stage if any severe defect remains. The limits are unchanged. The review band is 75–105 degrees with a maximum longest-to-shortest side ratio of 1.6 along the rim and at bearings, or 2 elsewhere. The severe band is 59.99–120.01 degrees with a maximum ratio of 2.5. These are geometric screening rules.
+
+At three-way junctions on a straight rim, three angles must share 180 degrees. Moving only the inner nodes cannot put all three angles above 75 degrees. The program recognizes two local layouts and replaces nine cells with eleven, or fifteen with nineteen. It preserves the directed boundary edges of the patch and moves the transition inward. The exterior and opening nodes remain fixed. Other patterns can remain flagged.
+
+Local corrections target the rim first, then bearings and spans. A second pass tries to improve elongation even where angle warnings remain. Short smoothing steps reduce a weighted combination of angle and side-ratio errors. Each existing node outside the rebuilt interiors can move by at most 24% of its initial shortest incident edge in this stage. Inside a bearing the limit is 12%. The pass pins nodes within one tenth of that edge length from the bearing axis inside its radius. It limits movement at the edge of each bearing radius and preserves matched restraints when transfer is enabled. Rebuilt interiors use new positions and can reuse node IDs. Include every physical bearing in the plan and inspect point loads and wall intersections after export.
+
+The final candidate must reduce the total number of flagged cells without increasing the rim or bearing counts. The program checks the mean maximum angular deviation per cell and the worst side ratio in each priority zone at full precision. It checks severe flags and review counts at full and rounded precision. Warnings can move inside a rebuilt patch. Inspect the new elements and compare the results by physical region. The adaptive option table describes the accepted mesh for the selected row. Other rows describe the initial candidates.
+
+- **review-counts.csv** compares ordinary warnings before and after the new stage. A cell touching both zones is counted once on the rim.
+- **regularization.csv** identifies replaced groups and individual corrections. A strip row gives the entire old and new list of element IDs. For rebuilt cells the source ID in **adaptive.csv** refers to the parent of the nearest old cell centre in the patch. This is a diagnostic association. Force transfer uses coordinates and interpolation weights.
+- **regularized-nodes.csv** lists changed global positions in metres. Empty initial coordinates indicate added nodes. Combine this log with **span-moves.csv** to trace both stages.
+
+Repeat the solution after any change. Compare total forces, moments, spring stiffness, displacement and area-weighted local results. An unchanged warning count or a stable global maximum alone gives no guarantee of local convergence.
 
 #### Span repair in 0.18
 
@@ -100,7 +116,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.18.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.19.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

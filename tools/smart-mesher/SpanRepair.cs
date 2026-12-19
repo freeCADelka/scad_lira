@@ -141,7 +141,7 @@ namespace SmartMesher
                 V a=World(plan,finished[i]),b=World(plan,p[i]);
                 rows.Add((i+1)+","+string.Join(",",new[]{a.x,a.y,b.x,b.y,d*1000}.Select(Numbers.F)));
             }
-            winner=candidate;grid=trial;
+            winner=candidate;grid=trial;finished=p;
             return rows;
         }
     }

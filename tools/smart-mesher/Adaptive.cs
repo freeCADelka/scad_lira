@@ -206,12 +206,13 @@ namespace SmartMesher
         }
         internal sealed class AdaptiveSummary
         {
-            public int Layouts,Quads,Rim,Bearing,Span,Review,BeforeSpan;
+            public int Layouts,Quads,Rim,Bearing,Span,Review,BeforeSpan,PriorReview,TotalReview;
             public bool Transferred,Direct;
             public string Describe()
             {
                 return Ui.F("Compared {0} layouts. Exported {1} quads. Severe after rounding: rim {2}, bearing only {3}, span {4}. Edge or bearing cells for review at either precision: {5}. See adaptive-options.csv.",
                     Layouts,Quads,Rim,Bearing,Span,Review)+(BeforeSpan>Span?" "+Ui.F("Span before repair: {0}.",BeforeSpan):"")+
+                    (PriorReview>TotalReview?" "+Ui.F("Total for review after regularization: {0} to {1}.",PriorReview,TotalReview):"")+
                     (Direct?" "+Ui.T("Direct transfer checked. Import loaded.lira.txt. See support-loads.csv."):
                     Transferred?" "+Ui.T("Transfer checked. Import loaded.lira.txt."):"");
             }
@@ -281,11 +282,15 @@ namespace SmartMesher
             Plan.Check(best!=null,"Selection covers the entire plate. Use global refinement.");
             var before=winner;
             var changes=choice.RepairSpans(ref best,ref winner);
+            var prior=winner;
+            var priorPoints=choice.finished;
+            var detail=choice.Regularize(ref best,ref winner);
             options[options.IndexOf(before)]=winner;
             var audit=winner.Rows;
             int warnings=winner.RoundedFlags[0]+winner.RoundedFlags[1];
             var summary=new AdaptiveSummary{Transferred=transfer!=null,Direct=args.Length==12,Layouts=options.Count,Quads=best.Cells.Count,Rim=winner.RoundedFlags[0],
-                Bearing=winner.RoundedFlags[1],Span=winner.RoundedFlags[2],BeforeSpan=before.RoundedFlags[2],Review=winner.Review[0]+winner.Review[1]};
+                Bearing=winner.RoundedFlags[1],Span=winner.RoundedFlags[2],BeforeSpan=before.RoundedFlags[2],Review=winner.Review[0]+winner.Review[1],
+                PriorReview=prior.Review.Sum(),TotalReview=winner.Review.Sum()};
             best.Result.Notes.Add("Compared "+options.Count+" adaptive layouts. Selected "+winner.Layer+" rings, extended = "+winner.Extended+", precision adjustments = "+winner.Corrections+". See adaptive-options.csv.");
             best.Result.Notes.Add("Result-driven refinement. Step is a local estimate. See adaptive.csv for source IDs and rounded-review.csv for five-decimal coordinates.");
             best.Result.Notes.Add("Severe perimeter or bearing flags after rounding: "+warnings+". Check actual solver input before accepting another pass.");
@@ -297,6 +302,19 @@ namespace SmartMesher
             Output.Export(best,args[8],delegate(string dir){
             old.WriteRegions(dir,ids,moments,lc);
             File.WriteAllLines(Path.Combine(dir,"span-moves.csv"),changes);
+            File.WriteAllLines(Path.Combine(dir,"regularization.csv"),detail);
+            File.WriteAllLines(Path.Combine(dir,"review-counts.csv"),new[]{"zone,before,after"}.Concat(
+                new[]{"rim","support_excluding_rim","span"}.Select((name,i)=>name+","+prior.Review[i]+","+winner.Review[i])));
+            using(var output=new StreamWriter(Path.Combine(dir,"regularized-nodes.csv")))
+            {
+                output.WriteLine("node,x_before_m,y_before_m,x_after_m,y_after_m");
+                for(int i=0;i<choice.finished.Length;i++)
+                {
+                    if(i<priorPoints.Length && (choice.finished[i]-priorPoints[i]).Len==0)continue;
+                    V a=i<priorPoints.Length?World(p,priorPoints[i]):new V(),b=World(p,choice.finished[i]);
+                    output.WriteLine((i+1)+","+(i<priorPoints.Length?Numbers.F(a.x)+","+Numbers.F(a.y):",")+","+Numbers.F(b.x)+","+Numbers.F(b.y));
+                }
+            }
             File.WriteAllLines(Path.Combine(dir,"span-before-rounded.csv"),before.Rows);
             if(transfer!=null)transfer.Export(dir,choice,best);
             File.WriteAllLines(Path.Combine(dir,"rounded-review.csv"),audit);

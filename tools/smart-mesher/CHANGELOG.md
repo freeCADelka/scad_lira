@@ -1,5 +1,17 @@
 # Smart Mesher changes
 
+## 0.19.0 · Experimental preview
+
+Rebuild supported straight boundary transitions with conforming quadrilaterals.
+Apply bounded angle and aspect improvements in priority order, then check both
+the local and solver-rounded coordinates. Report zone counts, changed nodes
+and element groups. The [guide](README.md) explains when node IDs are reused.
+
+The Windows test run passed 437 checks with `tools\smart-mesher\build.cmd test`.
+New checks cover the directed edges of both strip templates, an interior
+distortion, protected coordinates, conservative fallback and Russian output.
+The existing runtime, file permissions and experimental status are unchanged.
+
 ## 0.18.0 · Experimental preview
 
 Adaptive runs now attempt local repair of severe span distortions after selecting

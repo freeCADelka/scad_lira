@@ -419,3 +419,4 @@ Original plate area or perimeter differs.	Не совпадает площадь
 Original and current force or moment totals differ in case {0}	Не совпали суммы сил или моментов в загружении {0}
 An original node lies outside the refined plate.	Исходный узел оказался за пределами новой сетки.
 Span before repair: {0}.	В пролёте до правки — {0}.
+Total for review after regularization: {0} to {1}.	Всего КЭ для проверки до и после улучшения — {0} и {1}.

@@ -56,6 +56,44 @@ namespace SmartMesher
             PrecisionChecks(root);
             TransferChecks(root);
             SpanChecks(root);
+            RegularizationChecks(root);
+        }
+
+        static void RegularizationChecks(string root)
+        {
+            foreach(int n in new[]{12,18})
+            {
+                var loop=Enumerable.Range(0,n).ToArray();
+                var inside=Enumerable.Range(n,n==12?6:11).ToList();
+                var cells=Paving.StripCells(loop,inside);
+                var edges=cells.SelectMany(q=>Enumerable.Range(0,4).Select(j=>Tuple.Create(q[j],q[(j+1)%4]))).ToList();
+                Test(cells.Length==(n==12?11:19) && cells.All(q=>q.Distinct().Count()==4) &&
+                    cells.SelectMany(q=>q).Distinct().Count()==n+inside.Count,"Use every node in the "+n+"-edge Q4 template");
+                Test(loop.All(i=>edges.Remove(Tuple.Create(i,(i+1)%n))) && edges.Distinct().Count()==edges.Count &&
+                    edges.All(e=>edges.Contains(Tuple.Create(e.Item2,e.Item1))),"Directed seam and paired interior edges for loop "+n);
+                Test(Enumerable.Range(1,n==12?3:5).All(i=>cells.Count(q=>q.Contains(i))==2),
+                    "Two quads per intermediate straight boundary vertex for loop "+n);
+            }
+            string start=Path.Combine(root,"span-source");
+            string plan=Path.Combine(start,"source.mesh"),mesh=Path.Combine(start,"mesh.lira.txt");
+            string skew=Path.Combine(root,"mild.lira.txt");
+            File.WriteAllText(skew,File.ReadAllText(mesh).Replace("\n1.58 1.555 0/","\n1.55 1.54 0/"));
+            string dest=Path.Combine(root,"mild-result");
+            string[] args={"adapt",plan,skew,skew,Path.Combine(root,"span-load.csv"),"1","1","2",dest};
+            var report=Paving.Adapt(args);
+            var counts=File.ReadLines(Path.Combine(dest,"review-counts.csv")).Skip(1).Select(r=>r.Split(',')).ToArray();
+            Test(report.PriorReview>report.TotalReview && report.PriorReview==counts.Sum(r=>int.Parse(r[1])) &&
+                report.TotalReview==counts.Sum(r=>int.Parse(r[2])),"Reduce review flags with unchanged thresholds");
+            Test(counts.Take(2).All(r=>int.Parse(r[1])>=int.Parse(r[2])) &&
+                File.ReadAllLines(Path.Combine(dest,"rounded-review.csv")).Length==1,"Guard rim and bearing counts and rounded severity");
+            var moves=File.ReadLines(Path.Combine(dest,"regularized-nodes.csv")).Skip(1).Select(l=>l.Split(',')).ToArray();
+            Test(moves.Length>0 && moves.All(r=>Numbers.D(r[1])>0 && Numbers.D(r[1])<6 && Numbers.D(r[2])>0 &&
+                Numbers.D(r[2])<6 && Math.Abs(Numbers.D(r[1])-.25)>1e-8),"Keep the boundary and bearing centreline fixed");
+            Ui.Russian=true;
+            try{Test(report.Describe().Contains("до и после"),"Russian regularization summary");}
+            finally{Ui.Russian=false;}
+            Test(File.ReadAllLines(Path.Combine(root,"span-no-repair","regularized-nodes.csv")).Length==1,
+                "Skip regularization when a severe bearing defect remains");
         }
 
         static void SpanChecks(string root)
