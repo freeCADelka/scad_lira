@@ -18,6 +18,10 @@
 !tools/smart-mesher/levels.lira.txt
 !tools/smart-mesher/beams.lira.txt
 !tools/smart-mesher/repair-test.lira.txt
+!tools/smart-mesher/transfer-example/mesh.lira.txt
+!tools/smart-mesher/transfer-example/solver.txt
+!tools/smart-mesher/transfer-example/original.txt
+!tools/smart-mesher/transfer-example/moments.csv
 *.zip
 !downloads/ScadLira-windows-x64.zip
 !downloads/SmartMesher-windows-x64.zip

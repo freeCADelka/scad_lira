@@ -234,6 +234,7 @@ namespace SmartMesher
             try
             {
                 if(args.Length>0 && args[0]=="adapt"){Paving.Adapt(args);return 0;}
+                if(args.Length>0 && args[0]=="support-check"){Paving.CompareSupports(args);return 0;}
                 if(args.Length>0 && args[0]=="converge")
                 {
                     Plan.Check((args.Length==4 || args.Length==5),"smart-mesher converge MANIFEST NEW.csv PERCENT [PROPERTY]");

@@ -13,13 +13,16 @@ namespace SmartMesher
         readonly Button run=new Button();
         readonly Label info=new Label();
         readonly Button view=new Button();
+        readonly CheckBox transfer=new CheckBox();
+        readonly TextBox original=new TextBox();
+        readonly Button browseOriginal=new Button();
         string result;
         readonly string[] labels={"Contour plan (.mesh)","Previous mesh.lira.txt","LIRA solver input (.txt)","Plate moments (.csv)","New output folder"};
         public AdaptiveForm()
         {
             Text=Ui.T("Adaptive refinement");
             Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(810,490);FormBorderStyle=FormBorderStyle.FixedDialog;
+            ClientSize=new Size(810,595);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;MinimizeBox=false;BackColor=Color.White;
             var caption=new Label{Text=Ui.T("Refine a solved plate"),ForeColor=Output.Ink,Font=new Font("Segoe UI",15,FontStyle.Bold)};
             caption.SetBounds(22,16,760,40);Controls.Add(caption);
@@ -39,13 +42,40 @@ namespace SmartMesher
                 var n=new NumericUpDown{Minimum=i==2?2:1,Maximum=i==2?12:10000000,Value=i==2?5:1,AccessibleName=lab.Text};
                 n.SetBounds(x+145,290,92,28);values[i]=n;Controls.Add(n);
             }
-            info.Text=Ui.T("Use results from the same run. Exported geometry requires fresh loads, springs and restraints before solving.");
-            info.ForeColor=Output.Ink;info.SetBounds(24,337,760,73);Controls.Add(info);
+            transfer.Text=Ui.T("Transfer vertical nodal forces, restraints and uniform foundation springs");
+            transfer.SetBounds(24,328,760,31);Controls.Add(transfer);
+            var sourceLabel=new Label{Text=Ui.T("Original loads (optional)")};
+            sourceLabel.SetBounds(24,370,215,29);Controls.Add(sourceLabel);
+            original.AccessibleName=sourceLabel.Text;
+            original.SetBounds(244,366,491,29);Controls.Add(original);
+            browseOriginal.Text="…";browseOriginal.AccessibleName=sourceLabel.Text;
+            browseOriginal.SetBounds(742,365,42,29);Controls.Add(browseOriginal);
+            browseOriginal.Click+=delegate{
+                using(var d=new OpenFileDialog{Title=sourceLabel.Text,Filter="LIRA TXT|*.txt"})
+                if(d.ShowDialog(this)==DialogResult.OK)original.Text=d.FileName;
+            };
+            original.TextChanged+=delegate{Hint();};
+            transfer.CheckedChanged+=delegate{Hint();};
+            Hint();
+            info.ForeColor=Output.Ink;info.SetBounds(24,410,760,104);Controls.Add(info);
             run.Text=Ui.T("Refine and export");run.BackColor=Output.Teal;run.ForeColor=Color.White;run.FlatStyle=FlatStyle.Flat;
-            run.SetBounds(538,424,246,42);Controls.Add(run);run.Click+=Build;
-            view.Text=Ui.T("Open output folder");view.SetBounds(24,424,230,42);view.Enabled=false;Controls.Add(view);
+            run.SetBounds(538,528,246,42);Controls.Add(run);run.Click+=Build;
+            view.Text=Ui.T("Open output folder");view.SetBounds(24,528,230,42);view.Enabled=false;Controls.Add(view);
             view.Click+=delegate{if(Directory.Exists(result))System.Diagnostics.Process.Start("explorer.exe","\""+result+"\"");};
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!run.Enabled)e.Cancel=true;};
+        }
+        void Hint()
+        {
+            view.Enabled=false;
+            original.Enabled=browseOriginal.Enabled=transfer.Checked;
+            if(transfer.Checked && original.Text.Trim().Length>0)
+            {
+                info.Text=Ui.T("Use the original LIRA TXT for forces on the selected plate in every case. Restraints, springs and other plates come from the current solver file.");
+                return;
+            }
+            info.Text=Ui.T(transfer.Checked?
+                "All load cases will be checked. Use separate horizontal Q4 plates and optional vertical type 56 springs. Verify reactions in LIRA after import.":
+                "Use results from the same run. Exported geometry requires fresh loads, springs and restraints before solving.");
         }
         void Choose(int i)
         {
@@ -69,19 +99,22 @@ namespace SmartMesher
         }
         async void Build(object sender,EventArgs e)
         {
-            run.Enabled=view.Enabled=false;UseWaitCursor=true;
+            run.Enabled=view.Enabled=transfer.Enabled=original.Enabled=browseOriginal.Enabled=false;UseWaitCursor=true;
             info.Text=Ui.T("Checking the previous mesh and refining…");
             try
             {
-                var a=new string[9];a[0]="adapt";
+                bool direct=transfer.Checked && original.Text.Trim().Length>0;
+                var a=new string[direct?12:transfer.Checked?10:9];a[0]="adapt";
+                if(transfer.Checked)a[9]="--transfer";
+                if(direct){a[10]="--original";a[11]=original.Text.Trim();}
                 for(int i=0;i<5;i++){Plan.Check(files[i].Text.Trim().Length>0,"Select all input files and a new folder.");a[i==4?8:i+1]=files[i].Text.Trim();}
                 for(int i=0;i<3;i++)a[5+i]=values[i].Value.ToString();
-                int flagged=await Task.Run(()=>Paving.Adapt(a));
-                info.Text=Ui.F("Geometry exported. Severe edge or support flags after rounding: {0}. Check rounded-review.csv before solving.",flagged);
+                var summary=await Task.Run(()=>Paving.Adapt(a));
+                info.Text=summary.Describe();
                 result=Path.GetFullPath(a[8]);view.Enabled=true;
             }
             catch(Exception ex){info.Text=Ui.Diagnostic(ex.Message);}
-            finally{UseWaitCursor=false;run.Enabled=true;}
+            finally{UseWaitCursor=false;run.Enabled=transfer.Enabled=true;original.Enabled=browseOriginal.Enabled=transfer.Checked;}
         }
     }
 }

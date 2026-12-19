@@ -49,8 +49,232 @@ namespace SmartMesher
             Test(log.Length==refined.Elements.Count && log.Count(l=>l[1]=="190" && l[5]=="1")==4 &&
                 log.Select(l=>l[1]).Distinct().Count()==400,"Adaptive provenance and marked cell split");
             Test(File.Exists(Path.Combine(next,"rounded-review.csv")),"Adaptive solver precision audit");
+            Test(File.ReadAllLines(Path.Combine(next,"adaptive-options.csv")).Length==5,
+                "Four distinct base options when the patch is clear of bearings and edges");
             Reject(()=>Paving.Adapt(args),"new output");
             using(var form=new AdaptiveForm())Test(form.Controls.Count>=20,"Adaptive desktop controls");
+            PrecisionChecks(root);
+            TransferChecks(root);
+            SpanChecks(root);
+        }
+
+        static void SpanChecks(string root)
+        {
+            // Deliberately skew a single interior node away from the peak.
+            // The input has no springs or loads. A separate case locks the defect.
+            string start=Path.Combine(root,"span-source");
+            var g=Grid.Build(Plan.Parse("plate 1000 .2 .3\ncontour 0 0 6 0 6 6 0 6\nbearing .25 0 .25 6 .1"),.25);
+            Output.Export(g,start);
+            var mesh=Path.Combine(start,"mesh.lira.txt");
+            string initial=File.ReadAllText(mesh);
+            string skewed=initial.Replace("\n1.5 1.5 0/","\n1.58 1.555 0/");
+            Test(initial!=skewed,"Construct a skewed interior fan on a square plate");
+            File.WriteAllText(mesh,skewed);
+            string csv=Path.Combine(root,"span-load.csv");
+            File.WriteAllLines(csv,new[]{"case,element,type,section_count,Mx,My,Mxy"}.Concat(g.Cells.Select(
+                c=>"1,"+c.Id+",44,1,"+(c.Id==450?"20":"1")+",0,0")));
+            string[] args={"adapt",Path.Combine(start,"source.mesh"),mesh,mesh,csv,"1","1","2",Path.Combine(root,"span-result")};
+            var result=Paving.Adapt(args);
+            Test(result.BeforeSpan>0 && result.Span==0 && result.Bearing+result.Rim==0,"Clear severe span flags without moving them to protected regions");
+            var moves=File.ReadLines(Path.Combine(args[8],"span-moves.csv")).Skip(1).Select(s=>s.Split(',')).ToArray();
+            Test(moves.Length>0 && moves.All(r=>Numbers.D(r[1])>.35 && Numbers.D(r[1])<6 &&
+                Numbers.D(r[2])>0 && Numbers.D(r[2])<6 && Numbers.D(r[5])<62.51),"Bound corrections and fix bearing and rim nodes");
+            var model=Reader.Read(Path.Combine(args[8],"mesh.lira.txt"),Dialect.Lira);
+            Test(model.Elements.All(e=>e.Type==44) && File.ReadAllLines(Path.Combine(args[8],"rounded-review.csv")).Length==1,
+                "Only Q4 elements after span repair and five-place rounding");
+            var before=File.ReadAllLines(Path.Combine(args[8],"span-before-rounded.csv"));
+            Test(before.Length==result.BeforeSpan+1 && before.Skip(1).All(r=>r.Contains(",span,")),"Archive the original failed cells");
+            string locked=Path.Combine(root,"span-locked.mesh");
+            File.WriteAllText(locked,File.ReadAllText(args[1])+"\nbearing 1.58 1.555 1.58 1.555 .05\n");
+            args[1]=locked;args[8]=Path.Combine(root,"span-no-repair");
+            var fixedResult=Paving.Adapt(args);
+            Test(fixedResult.Bearing>0 && File.ReadAllLines(Path.Combine(args[8],"span-moves.csv")).Length==1,
+                "Leave protected defects visible instead of moving a bearing");
+        }
+
+        static void TransferChecks(string root)
+        {
+            string path=Path.Combine(root,"transferred"),dir="transfer-example";
+            string file=Path.Combine(dir,"solver.txt");
+            string[] args={"adapt",Path.Combine(dir,"source.mesh"),Path.Combine(dir,"mesh.lira.txt"),
+                file,Path.Combine(dir,"moments.csv"),"1","1","2",path,"--transfer"};
+            var summary=Paving.Adapt(args);
+            Test(summary.Transferred && summary.Describe().Contains("loaded.lira.txt"),"Opt-in adaptive transfer output");
+            string text=File.ReadAllText(Path.Combine(path,"loaded.lira.txt"));
+            var pts=MomentTrend.Records(text,4).Select(a=>a.Select(Numbers.D).ToArray()).ToArray();
+            var fe=MomentTrend.Records(text,1).ToArray();
+            var props=MomentTrend.Records(text,3).ToDictionary(a=>a[0]);
+            var values=MomentTrend.Records(text,7).ToDictionary(a=>a[0],a=>Numbers.D(a[1]));
+            Test(fe.Count(q=>q[0]=="44")==summary.Quads+1 && fe.Count(q=>q[0]=="44" && q[1]=="2")==1 &&
+                props["1"][6]=="2.5","Preserve the independent second slab and material density");
+            var springs=fe.Where(r=>r[0]=="56").ToDictionary(r=>int.Parse(r[2])-1,r=>Numbers.D(props[r[1]][3]));
+            Test(springs.Count==pts.Length-4 && springs.Values.All(k=>k>0) && Near(springs.Values.Sum(),3600),
+                "Uniform vertical field covers the new nodes and preserves total Kz");
+            // Integrate the bilinear shape functions independently at 2x2 Gauss points.
+            var integral=new double[pts.Length];
+            double[] stations={.5-.5/Math.Sqrt(3),.5+.5/Math.Sqrt(3)};
+            foreach(var r in fe.Where(x=>x[0]=="44" && x[1]=="1"))
+            {
+                var ids=r.Skip(2).Select(v=>int.Parse(v)-1).ToArray();
+                foreach(double u in stations)foreach(double v in stations)
+                {
+                    var a=pts[ids[0]];var b=pts[ids[1]];var c=pts[ids[2]];var d=pts[ids[3]];
+                    Func<int,double> du=j=>(1-v)*(b[j]-a[j])+v*(d[j]-c[j]);
+                    Func<int,double> dv=j=>(1-u)*(c[j]-a[j])+u*(d[j]-b[j]);
+                    double jac=du(0)*dv(1)-du(1)*dv(0);
+                    var shape=new[]{(1-u)*(1-v),u*(1-v),(1-u)*v,u*v};
+                    for(int i=0;i<4;i++)integral[ids[i]]+=25*jac*shape[i];
+                }
+            }
+            Test(springs.All(kv=>Near(integral[kv.Key],kv.Value)),"Q4 tributary stiffness agrees with Gauss integration");
+            var fix=MomentTrend.Records(text,5).Select(r=>Numbers.Words(pts[int.Parse(r[0])-1])+" "+string.Join(" ",r.Skip(1))).ToArray();
+            Test(fix.Length==4 && fix.Contains("3 1 0 2") && fix.Contains("8 0 0 1 2"),"Preserve interior and secondary plate restraint coordinates and axes");
+            var totals=new double[2,3];
+            foreach(var r in MomentTrend.Records(text,6))
+            {
+                int lc=int.Parse(r[4])-1;var p=pts[int.Parse(r[0])-1];double f=values[r[3]];
+                totals[lc,0]+=f;totals[lc,1]+=p[1]*f;totals[lc,2]-=p[0]*f;
+            }
+            Test(Near(totals[0,0],180) && Near(totals[0,1],507) && Near(totals[0,2],-515),"Repeated nodal forces and global first moments");
+            Test(Near(totals[1,0],10) && Near(totals[1,1],-20) && Near(totals[1,2],-50),"Opposite signed forces in a non-controlling load case");
+            var map=File.ReadAllLines(Path.Combine(path,"transfer-map.csv")).Skip(1).Select(a=>a.Split(',')).GroupBy(r=>r[0]).ToArray();
+            Test(map.Length==173 && map.Any(g=>g.Count()==4) && map.All(g=>g.All(a=>Numbers.D(a[2])>=0) &&
+                Near(g.Sum(a=>Numbers.D(a[2])),1)),"Nonnegative interpolation with partition of unity");
+            Test(File.ReadAllLines(Path.Combine(path,"transfer-balance.csv")).Length==15,"Separate case and spring balances per property");
+            var forces=File.ReadLines(Path.Combine(path,"transfer-forces.csv")).Skip(1).Select(a=>a.Split(',')).ToArray();
+            Test(forces.GroupBy(r=>r[0]+"-"+r[2]).All(g=>Near(g.Sum(r=>Numbers.D(r[10])),Numbers.D(g.First()[9]))) &&
+                forces.GroupBy(r=>r[0]+"-"+r[3]).All(g=>Near(g.Sum(r=>Numbers.D(r[10])),Numbers.D(g.First()[11]))),
+                "Per-node contribution ledger reproduces both ends of each transfer");
+            using(var form=new AdaptiveForm())
+            {
+                var box=form.Controls.OfType<CheckBox>().Single();
+                Test(!box.Checked && box.Text.Contains("vertical nodal forces"),"Geometry-only default in the desktop app");
+                box.Checked=true;
+                Test(form.Controls.OfType<Label>().Any(l=>l.Text.Contains("All load cases")),"Desktop transfer scope hint");
+                var original=form.Controls.OfType<TextBox>().Single(t=>t.AccessibleName=="Original loads (optional)");
+                original.Text="original.txt";
+                Test(original.Enabled && form.Controls.OfType<Label>().Any(l=>l.Text.Contains("original LIRA TXT")),"Direct input mode in the desktop app");
+                box.Checked=false;
+                Test(!original.Enabled,"Disable original forces when transfer is off");
+            }
+            OriginalChecks(root,args);
+            string source=File.ReadAllText(file);
+            args[3]=Path.Combine(root,"invalid-transfer.txt");args[8]=Path.Combine(root,"refused");
+            Action<string,string> refuse=(s,why)=>{
+                File.WriteAllText(args[3],s);
+                Reject(()=>Paving.Adapt(args),why);
+            };
+            refuse(source.Replace("1 0 3 1 1/","1 0 2 1 1/"),"vertical nodal forces only");
+            refuse(source.Replace("3 0 0 25 ","3 0 0 15 "),"not uniform");
+            refuse(source.Replace("56 5 1/",""),"Incomplete spring");
+            refuse(source.Replace("56 5 1/","56 5 1/56 5 1/"),"Duplicate or invalid vertical");
+            refuse(source.Replace("3 0 0 25 ","3 0 1 25 "),"positive vertical");
+            refuse(source.Replace("44 2 170 ","44 2 1 "),"separate nodes");
+            refuse(source.Replace("44 2 170 ","42 2 170 "),"Transfer requires Q4");
+            refuse(source.Replace("M 1 CM","M 100 CM"),"metre and tonne-force");
+            refuse(source+"(10/ 1 2 3/)\n","Unsupported or duplicate");
+            refuse(source.Replace("1 0 3 1 1/","1 0 3 999 1/"),"Invalid load case");
+            Test(!Directory.Exists(args[8]),"No partial transfer folder on rejection");
+            File.WriteAllLines(args[3],source.Split('\n').Where(s=>!s.StartsWith("56 ")));
+            args[8]=Path.Combine(root,"no-springs");
+            Paving.Adapt(args);
+            Test(MomentTrend.Records(File.ReadAllText(Path.Combine(args[8],"loaded.lira.txt")),1).All(r=>r[0]=="44"),
+                "Do not invent springs on a plate without a foundation field");
+            args[9]="--unknown";
+            Reject(()=>Paving.Adapt(args),"smart-mesher adapt");
+        }
+
+        static void OriginalChecks(string root,string[] basis)
+        {
+            string original=Path.Combine("transfer-example","original.txt");
+            string[] args=basis.Concat(new[]{"--original",original}).ToArray();
+            args[8]=Path.Combine(root,"direct");
+            var summary=Paving.Adapt(args);
+            Test(summary.Direct && summary.Describe().Contains("Direct transfer"),"Direct projection from a different source mesh");
+            Func<string,string[]> lines=name=>File.ReadAllLines(Path.Combine(args[8],name)).Skip(1).ToArray();
+            var ledger=lines("transfer-forces.csv").Select(s=>s.Split(',')).ToArray();
+            Test(ledger.Where(r=>r[1]=="1").All(r=>r[12]=="original" && int.Parse(r[2])<=9)
+                && ledger.Where(r=>r[1]=="2").All(r=>r[12]=="current"),"Distinct force provenance for each plate");
+            Test(Near(ledger.Where(r=>r[0]=="1" && r[1]=="1" && r[2]=="5").Sum(r=>Numbers.D(r[10])),169)
+                && Near(ledger.Where(r=>r[0]=="1").Sum(r=>Numbers.D(r[10])),180),"Anchor loads replace the previous distribution exactly once");
+            Test(lines("transfer-balance.csv").All(r=>Near(Numbers.D(r.Split(',')[6]),0)),"All direct load cases and springs balance");
+            Test(lines("projection-delta.csv").Any(r=>Math.Abs(Numbers.D(r.Split(',')[6]))>1),"Detect local redistribution despite identical resultants");
+            var supports=lines("support-loads.csv");
+            Test(supports.Length==2 && Near(Numbers.D(supports[0].Split(',')[7]),169),"Direct nodal force in the bearing band");
+            var region=lines("input-support-moments.csv").Single().Split(',');
+            Test(Near(Numbers.D(region[8]),4.2) && Near(Numbers.D(region[9]),1+49*.175/4.2)
+                && Near(Numbers.D(region[10]),50),"Exact partial-cell area and moment mean for a straight strip");
+            Test(File.ReadAllLines(Path.Combine(args[8],"transfer.txt")).Any(l=>l.Contains(SolvedMesh.Digest(original))),"Fingerprint the immutable load source");
+            var other=Path.Combine(root,"double-moments.csv");
+            File.WriteAllLines(other,File.ReadAllLines(args[4]).Select(r=>r.Replace(",50,0,0",",100,0,0")));
+            var compare=new[]{"support-check",args[1],args[2],args[3],args[4],args[2],args[3],other,"1","1",Path.Combine(root,"bearing.csv")};
+            Paving.CompareSupports(compare);
+            var delta=File.ReadAllLines(compare[10])[1].Split(',');
+            Test(Near(Numbers.D(delta[17]),50*.175/4.2) && Near(Numbers.D(delta[18]),50),"Compare bearing peaks and clipped means between two solves");
+            Reject(()=>Paving.CompareSupports(compare),"new comparison file");
+            args[8]=Path.Combine(root,"reject-direct");args[11]=Path.Combine(root,"bad-original.txt");
+            string source=File.ReadAllText(original);
+            Action<string,string> refuse=(s,why)=>{File.WriteAllText(args[11],s);Reject(()=>Paving.Adapt(args),why);};
+            refuse(source.Replace("2 169/","2 170/"),"force or moment totals");
+            refuse(source.Replace("5 0 3 2 1/","6 0 3 2 1/"),"force or moment totals");
+            refuse(source.Replace("3 3 0/","8 3 0/"),"Invalid original quadrilateral");
+            refuse(source.Replace("1000 0.2","2000 0.2"),"Original plate material");
+            refuse(source.Replace("6 6 0/","6.1 6 0/"),"contour and previous");
+            Test(!Directory.Exists(args[8]),"Reject incompatible original models without partial export");
+        }
+
+        static void PrecisionChecks(string root)
+        {
+            var grid=Grid.Build(Plan.Parse("plate 1000 .2 .3\nframe 14.233752 -8.121724 0 31\n"+
+                "contour 0 0 1 0 1 1 0 1\nbearing .5 0 .5 1 .18"),.05);
+            string start=Path.Combine(root,"fine-start"),next=Path.Combine(root,"fine-adapted");
+            Output.Export(grid,start);
+            string mesh=Path.Combine(start,"mesh.lira.txt"),values=Path.Combine(root,"fine.csv");
+            File.WriteAllLines(values,new[]{"case,element,type,section_count,Mx,My,Mxy"}.Concat(
+                grid.Cells.Select(c=>"1,"+c.Id+",44,1,"+(c.Id==190?"15":"2")+",1,0")));
+            string[] args={"adapt",Path.Combine(start,"source.mesh"),mesh,mesh,values,"1","1","2",next};
+            var summary=Paving.Adapt(args);
+            var table=File.ReadAllLines(Path.Combine(next,"adaptive-options.csv")).Skip(1)
+                .Select(s=>s.Split(',').Select(int.Parse).ToArray()).ToArray();
+            var chosen=table.Single(a=>a[0]==1);
+            Test(table.Length>4 && table.Any(a=>a[3]==1) && table.Length==summary.Layouts,
+                "Try additional bearing-aware transition layouts");
+            Test(table.Any(a=>a[5]>0),"Adjust nodes on a rotated fine mesh at solver precision");
+            Test(chosen==table.OrderBy(a=>a[6]).ThenBy(a=>a[7]).ThenBy(a=>a[9]).ThenBy(a=>a[10])
+                .ThenBy(a=>a[8]).ThenBy(a=>a[12]).ThenBy(a=>a[13]).ThenBy(a=>a[14]).ThenBy(a=>a[4]).First(),
+                "Choose severe rim and bearing counts before span and review counts");
+            var final=Reader.Read(Path.Combine(next,"mesh.lira.txt"),Dialect.Lira);
+            Test(grid.Result.Nodes.Where((p,i)=>grid.Result.Elements.Where(e=>e.Nodes.Contains(i+1)).Count()<4)
+                .All(p=>final.Nodes.Any(q=>Near(p[0],q[0]) && Near(p[1],q[1]))),"Keep all original rim coordinates");
+            var flags=new List<int>();
+            for(int i=0;i<final.Elements.Count;i++)
+            {
+                var ids=final.Elements[i].Nodes;
+                var p=new[]{0,1,3,2}.Select(j=>final.Nodes[ids[j]-1].Select(v=>Math.Round(v,5)).ToArray()).ToArray();
+                double lo=double.MaxValue,hi=0;bool severe=false;
+                for(int j=0;j<4;j++)
+                {
+                    var a=p[j];var b=p[(j+1)%4];var c=p[(j+3)%4];
+                    double x=b[0]-a[0],y=b[1]-a[1],u=c[0]-a[0],v=c[1]-a[1];
+                    double ab=Math.Sqrt(x*x+y*y),ac=Math.Sqrt(u*u+v*v);
+                    if(x*v<=y*u)throw new Exception("Inverted rounded cell");
+                    lo=Math.Min(lo,ab);hi=Math.Max(hi,ab);
+                    if(Math.Abs(x*u+y*v)>Math.Cos(59.99*Math.PI/180)*ab*ac)severe=true;
+                }
+                if(severe || hi>2.5*lo)flags.Add(i+1);
+            }
+            Test(flags.SequenceEqual(File.ReadAllLines(Path.Combine(next,"rounded-review.csv"))
+                .Skip(1).Select(s=>int.Parse(s.Split(',')[0]))),"Independent rounded angle and aspect check by element ID");
+            Test(summary.Rim+summary.Bearing+summary.Span==flags.Count && summary.Review==chosen[12]+chosen[13]
+                && final.Elements.Count==summary.Quads,"Adaptive summary uses disjoint regions");
+            Ui.Russian=true;
+            try{Test(summary.Describe().Contains("в пролёте"),"Russian precision summary");}
+            finally{Ui.Russian=false;}
+            args[8]=Path.Combine(root,"fine-repeat");
+            Paving.Adapt(args);
+            Test(new[]{"mesh.lira.txt","adaptive-options.csv","rounded-review.csv"}.All(file=>
+                File.ReadAllBytes(Path.Combine(next,file)).SequenceEqual(File.ReadAllBytes(Path.Combine(args[8],file)))),
+                "Repeatable candidate ordering and rounded repairs");
         }
 
         static void Bad(string extra,string reason)

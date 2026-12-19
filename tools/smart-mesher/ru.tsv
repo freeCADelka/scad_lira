@@ -360,7 +360,7 @@ Refine and export	Сгустить и сохранить
 Open output folder	Открыть папку результата
 Choose a parent folder for a new export	Где создать новую папку с результатами
 Checking the previous mesh and refining…	Проверка исходной сетки и сгущение…
-Geometry exported. Severe edge or support flags after rounding: {0}. Check rounded-review.csv before solving.	Сетка сохранена. Сильные отклонения на краю или у опор после округления — {0}. Проверьте rounded-review.csv перед расчётом.
+Compared {0} layouts. Exported {1} quads. Severe after rounding: rim {2}, bearing only {3}, span {4}. Edge or bearing cells for review at either precision: {5}. See adaptive-options.csv.	Сравнено вариантов — {0}. Сохранено КЭ — {1}. Сильные отклонения после округления на краю — {2}, у опор вне края — {3}, в пролёте — {4}. Проверить по краям и у опор до или после округления — {5} КЭ. См. adaptive-options.csv.
 Select all input files and a new folder.	Выберите все файлы и новую папку.
 Missing plate result or load case.	Нет усилий для части пластин или для указанного загружения.
 No distinct concentration for this case.	В этом загружении нет выраженной концентрации усилий.
@@ -368,3 +368,54 @@ Source and solver plate counts differ.	Различается количеств
 Solver coordinates or numbering differ.	Координаты или нумерация не совпадают с входом процессора.
 Plan contour and previous mesh differ.	Контур плана отличается от исходной сетки.
 Selection covers the entire plate. Use global refinement.	Выбрана вся плита. Уменьшите шаг сетки для всей плиты.
+Transfer vertical nodal forces, restraints and uniform foundation springs	Перенести вертикальные узловые силы, связи и пружины однородного основания
+All load cases will be checked. Use separate horizontal Q4 plates and optional vertical type 56 springs. Verify reactions in LIRA after import.	Проверяются все загружения. Поддерживаются отдельные горизонтальные плиты из КЭ 44 и вертикальные пружины КЭ 56. После импорта проверьте реакции в ЛИРЕ.
+Transfer checked. Import loaded.lira.txt.	Перенос проверен. Для импорта используйте loaded.lira.txt.
+Unsupported or duplicate transfer section.	В расчётном файле есть неподдерживаемый или повторный раздел.
+Unsupported transfer header.	В заголовке расчётного файла есть неподдерживаемые параметры.
+Use scheme 5 with default metre and tonne-force units.	Нужна схема 5 с единицами измерения м и тс.
+Only positive vertical springs are supported.	Для переноса нужны вертикальные пружины с положительной жёсткостью.
+Transfer requires Q4 plates and optional type 56 springs.	Для переноса поддерживаются только КЭ 44 и вертикальные пружины КЭ 56.
+Plate properties must have separate nodes.	Плиты с разными номерами жёсткости не должны иметь общих узлов.
+Transfer requires horizontal plates.	Для переноса нужны горизонтальные плиты.
+Transfer supports vertical nodal forces only.	Поддерживается перенос только вертикальных узловых сил.
+Incomplete spring field on selected plate.	Пружины есть лишь в части узлов выбранной плиты. Перенос остановлен.
+Spring distribution is not uniform by tributary area.	Жёсткости пружин не соответствуют однородному основанию. Перенос остановлен.
+Restraint position changed.	Координаты закреплённого узла изменились. Перенос остановлен.
+Transfer force or moment imbalance.	После переноса не совпали силы или моменты.
+Transfer spring stiffness imbalance.	Нарушена суммарная жёсткость пружин.
+Transferred model readback mismatch.	Повторное чтение модели выявило расхождение.
+Missing load case in transfer file.	Нет выбранного загружения в исходной модели.
+A loaded node is outside the refined mesh.	Узел не попал в уточнённую сетку.
+Invalid or duplicate restraint.	Некорректная или повторная связь.
+Duplicate or invalid vertical spring.	Повторная или некорректная вертикальная пружина.
+Number plate properties from 1 without gaps.	Номера жёсткостей плит должны начинаться с 1 и идти без пропусков.
+Transfer weights do not reproduce the source node.	При распределении силы не сохраняется точка её приложения.
+Invalid transfer node.	Недопустимый номер узла.
+Invalid transfer file.	Проверьте структуру расчётного файла.
+Invalid transfer header.	Проверьте заголовок расчётного файла.
+Expected XYZ coordinates.	Нужны три координаты каждого узла.
+Duplicate or invalid property.	Повторная или некорректная жёсткость.
+Invalid transfer element.	Некорректный конечный элемент.
+Unattached node in transfer file.	Есть узлы, не принадлежащие плитам.
+Unsupported load value.	Неподдерживаемая запись величины нагрузки.
+Invalid load case or value reference.	Ошибка номера загружения или ссылки на величину нагрузки.
+No nodal forces to transfer.	Нет узловых сил для переноса.
+Load case outside header.	Номер загружения выходит за указанный диапазон.
+Invalid spring integration cell.	Ошибка геометрии КЭ при расчёте пружин.
+Ambiguous source connectivity.	Неоднозначное соответствие узлов исходной сетке.
+Original loads (optional)	Исходные силы (необяз.)
+Use the original LIRA TXT for forces on the selected plate in every case. Restraints, springs and other plates come from the current solver file.	Силы выбранной плиты во всех загружениях берутся из исходного TXT ЛИРЫ. Связи, пружины и остальные плиты берутся из текущего файла процессора.
+Direct transfer checked. Import loaded.lira.txt. See support-loads.csv.	Прямой перенос проверен. Импортируйте loaded.lira.txt. Зоны опор в support-loads.csv.
+Transferred load nodes differ.	Не совпадают номера нагруженных узлов.
+Transferred load value differs.	Не совпала величина нагрузки после чтения файла.
+Original load file changed while reading.	Исходный файл изменился во время чтения.
+Original property or load cases differ.	Не совпадают номер жёсткости плиты или загружения.
+Original plate material differs.	Свойства исходной плиты отличаются.
+Original plate elevation differs.	Не совпадает отметка исходной плиты.
+Invalid original quadrilateral.	Обнаружен некорректный КЭ исходной плиты.
+Non-manifold original mesh.	Нарушена связность исходной сетки.
+Original plate area or perimeter differs.	Не совпадает площадь или периметр исходной плиты.
+Original and current force or moment totals differ in case {0}	Не совпали суммы сил или моментов в загружении {0}
+An original node lies outside the refined plate.	Исходный узел оказался за пределами новой сетки.
+Span before repair: {0}.	В пролёте до правки — {0}.
