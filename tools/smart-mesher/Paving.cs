@@ -348,11 +348,11 @@ namespace SmartMesher
         }
         // Penalize deviation from orthogonality using cot(angle) and
         // (a²-b²)/J. Positive Jacobians are mandatory at all four corners.
-        double Energy(V[] x,V[] grad,double[] weights)
+        double Energy(V[] x,V[] grad,double[] weights,int[] affected)
         {
             double total=0;
             if(grad!=null)Array.Clear(grad,0,grad.Length);
-            for(int k=0;k<quads.Count;k++)
+            foreach(int k in affected)
             {
                 int[] q=quads[k];double w=weights[k];
                 for(int j=0;j<4;j++)
@@ -375,11 +375,13 @@ namespace SmartMesher
         }
         void Improve(V[] p,bool[] locked,double[] weights)
         {
+            // Fully locked cells contribute only a constant to the line search.
+            int[] affected=Enumerable.Range(0,quads.Count).Where(k=>quads[k].Any(i=>!locked[i])).ToArray();
             var grad=new V[p.Length];var prev=new V[p.Length];var trial=new V[p.Length];var dir=new V[p.Length];
             double step=h*h*.002,oldNorm=0;
             for(int n=0;n<115;n++)
             {
-                double E=Energy(p,grad,weights),norm=0,numer=0;
+                double E=Energy(p,grad,weights,affected),norm=0,numer=0;
                 Plan.Check(!double.IsInfinity(E),"Invalid initial cap. Adjust step.");
                 for(int i=0;i<p.Length;i++)if(!locked[i])
                 {
@@ -396,7 +398,7 @@ namespace SmartMesher
                 for(;;)
                 {
                     for(int i=0;i<p.Length;i++)trial[i]=p[i]+dir[i]*step;
-                    if(Energy(trial,null,weights)<E)break;
+                    if(Energy(trial,null,weights,affected)<E)break;
                     step*=.5;if(step<h*h*1e-12)return;
                 }
                 Array.Copy(trial,p,p.Length);
@@ -463,9 +465,10 @@ namespace SmartMesher
                 if(!safe)p[i]=old;
             }
         }
-        void Finish(Grid g)
+        V[] finished;
+        void Finish(Grid g,V[] repaired=null)
         {
-            V[] p=nodes.ToArray();var count=new Dictionary<long,int>();
+            V[] p=repaired??nodes.ToArray();var count=new Dictionary<long,int>();
             var border=new bool[quads.Count];var locked=new bool[p.Length];var weights=new double[quads.Count];
             foreach(int[] q in quads)for(int i=0;i<4;i++)
             {
@@ -488,7 +491,13 @@ namespace SmartMesher
                 for(int i=0;i<ring.Length;i++)length+=(ring[i]-ring[(i+1)%ring.Length]).Len;
             Plan.Check(Math.Abs(length-g.Rim)<1e-6 && p.Length-count.Count+quads.Count==(hole==null?1:0),"Unmatched contour seam.");
             if(adjustable!=null)for(int i=0;i<p.Length;i++)locked[i]|=!adjustable.Contains(i);
-            if(caps.Count>0 || adjustable!=null){Improve(p,locked,weights);BalanceFans(p,locked);if(adjustable!=null)Settle(p,locked);}
+            if(repaired==null && (caps.Count>0 || adjustable!=null)){Improve(p,locked,weights);BalanceFans(p,locked);}
+            if(repaired==null && adjustable!=null)
+            {
+                Settle(p,locked);
+                Polish(g.Input,p,locked,border);
+            }
+            if(repaired==null && adjustable!=null)finished=p;
             g.Us=new[]{p.Min(v=>v.x),p.Max(v=>v.x)};g.Vs=new[]{p.Min(v=>v.y),p.Max(v=>v.y)};
             g.Result.Title=g.Input.Original.Title;g.Result.Scheme=5;
             g.Result.Properties.Add(1,g.Input.Original.Properties[1]);

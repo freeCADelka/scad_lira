@@ -128,7 +128,7 @@ namespace SmartMesher
             }
             return moment.Select((v,i)=>v+.65*jump[i]).ToArray();
         }
-        static Paving Previous(Plan plan,string mesh,string solver,int prop,out int[] ids)
+        static Paving Previous(Plan plan,string mesh,string solver,int prop,out int[] ids,out Grid source)
         {
             string m=File.ReadAllText(mesh),s=File.ReadAllText(solver,Encoding.GetEncoding(1251));
             var xyz=MomentTrend.Records(m,4).Select(r=>r.Select(Numbers.D).ToArray()).ToArray();
@@ -161,7 +161,7 @@ namespace SmartMesher
                 }
                 old.quads.Add(q);
             }
-            old.CheckEdges();old.Finish(new Grid(plan,1,true,new Model()));
+            old.CheckEdges();source=new Grid(plan,1,true,new Model());old.Finish(source);
             return old;
         }
         static double[] LoadMoments(string file,int[] ids,int lc)
@@ -178,39 +178,6 @@ namespace SmartMesher
             }
             Plan.Check(ids.All(byId.ContainsKey),"Missing plate result or load case.");
             return ids.Select(id=>byId[id]).ToArray();
-        }
-        static long Rank(Grid grid)
-        {
-            long cost=0;
-            foreach(var c in grid.Cells)
-            {
-                bool major=c.Border || c.Support;
-                if(c.MinAngle<59.99 || c.MaxAngle>120.01 || c.Ratio>2.5)cost+=major?10000000000L:10000;
-                if(c.Review)cost+=major?100:1;
-            }
-            return cost;
-        }
-        static List<string> RoundedAudit(Grid g)
-        {
-            var rows=new List<string>{"element,zone,min_angle_deg,max_angle_deg,ratio"};
-            V[] xyz=g.Result.Nodes.Select(a=>new V(Math.Round(a[0],5),Math.Round(a[1],5))).ToArray();
-            foreach(Cell c in g.Cells)
-            {
-                var idx=g.Result.Elements[c.Id-1].Nodes;
-                V[] q={xyz[idx[0]-1],xyz[idx[1]-1],xyz[idx[3]-1],xyz[idx[2]-1]};
-                double amin=180,amax=0,smin=double.MaxValue,smax=0;
-                for(int j=0;j<4;j++)
-                {
-                    V u=q[(j+1)%4]-q[j],v=q[(j+3)%4]-q[j];
-                    Plan.Check(Cross(u,v)>1e-12,"Cell collapses at solver precision.");
-                    double a=Math.Atan2(Cross(u,v),Dot(u,v))*180/Math.PI;
-                    amin=Math.Min(amin,a);amax=Math.Max(amax,a);
-                    smin=Math.Min(smin,u.Len);smax=Math.Max(smax,u.Len);
-                }
-                if(amin<59.99 || amax>120.01 || smax/smin>2.5)
-                    rows.Add(c.Id+","+c.Zone+","+Numbers.F(amin)+","+Numbers.F(amax)+","+Numbers.F(smax/smin));
-            }
-            return rows;
         }
         void CheckEdges()
         {
@@ -237,14 +204,30 @@ namespace SmartMesher
                 }
             }
         }
-        public static int Adapt(string[] args)
+        internal sealed class AdaptiveSummary
         {
-            Plan.Check(args.Length==9,"smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER");
+            public int Layouts,Quads,Rim,Bearing,Span,Review,BeforeSpan;
+            public bool Transferred,Direct;
+            public string Describe()
+            {
+                return Ui.F("Compared {0} layouts. Exported {1} quads. Severe after rounding: rim {2}, bearing only {3}, span {4}. Edge or bearing cells for review at either precision: {5}. See adaptive-options.csv.",
+                    Layouts,Quads,Rim,Bearing,Span,Review)+(BeforeSpan>Span?" "+Ui.F("Span before repair: {0}.",BeforeSpan):"")+
+                    (Direct?" "+Ui.T("Direct transfer checked. Import loaded.lira.txt. See support-loads.csv."):
+                    Transferred?" "+Ui.T("Transfer checked. Import loaded.lira.txt."):"");
+            }
+        }
+        public static AdaptiveSummary Adapt(string[] args)
+        {
+            Plan.Check(args.Length==9 || (args.Length==10 && args[9]=="--transfer") ||
+                (args.Length==12 && args[9]=="--transfer" && args[10]=="--original"),
+                "smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]]");
             var p=Plan.Load(args[1],"plan");int[] ids;
             int prop=int.Parse(args[5]),lc=int.Parse(args[6]),rings=int.Parse(args[7]);
             Plan.Check(p.Paved!=null && prop>0 && lc>0 && rings>=2 && rings<=12,"Use a contour plan, positive IDs and 2 to 12 rings.");
             Plan.Check(!Directory.Exists(args[8]) && !File.Exists(args[8]),"Choose a new output directory.");
-            Paving old=Previous(p,args[2],args[3],prop,out ids);
+            Grid source;Paving old=Previous(p,args[2],args[3],prop,out ids,out source);
+            Transfer transfer=args.Length>=10?new Transfer(old,prop,args[2],args[3],lc):null;
+            if(args.Length==12)transfer.UseOriginal(args[11],p);
             var moments=LoadMoments(args[4],ids,lc);
             double[] score=Indicators(old.quads,moments);
             double peak=score.Max();
@@ -252,7 +235,11 @@ namespace SmartMesher
             var seed=Enumerable.Range(0,ids.Length).Where(i=>score[i]>=peak*.90).ToArray();
             var colours=Colours(old.nodes.Count,old.quads);
             var patch=new HashSet<int>(seed.SelectMany(i=>old.quads[i]));
-            Grid best=null;Paving choice=null;long rank=long.MaxValue;
+            Grid best=null;Paving choice=null;Assessment winner=null;
+            var options=new List<Assessment>();
+            var skipped=new List<string>();
+            InvalidDataException failure=null;
+            double h=Math.Sqrt(seed.Average(k=>Area(old.quads[k].Select(i=>old.nodes[i]).ToArray())))/2;
             for(int layer=1;layer<=rings+1;layer++)
             {
                 var next=new HashSet<int>(patch);
@@ -264,30 +251,68 @@ namespace SmartMesher
                 foreach(int side in new[]{1,-1})
                 {
                     var active=colours.Select((c,i)=>c==side && patch.Contains(i)).ToArray();
-                    var job=new Paving{outer=old.outer,hole=old.hole};job.strips.AddRange(old.strips);
-                    double h=Math.Sqrt(seed.Average(k=>Area(old.quads[k].Select(i=>old.nodes[i]).ToArray())))/2;
-                    var trial=new Grid(p,h,true,new Model());job.h=h;
-                    job.AdaptivePatch(old,active);job.Finish(trial);
-                    long cost=Rank(trial);
-                    if(cost<rank){rank=cost;best=trial;choice=job;}
+                    var extended=Extend(active,colours,side,source,old.quads);
+                    foreach(var patchNodes in new[]{active,extended})
+                    {
+                        if(patchNodes==null)continue;
+                        var job=new Paving{outer=old.outer,hole=old.hole,h=h};job.strips.AddRange(old.strips);
+                        var trial=new Grid(p,h,true,new Model());
+                        Assessment candidate;
+                        try
+                        {
+                            job.AdaptivePatch(old,patchNodes);
+                            if(job.quads.Count>=4*ids.Length)continue;
+                            if(transfer!=null)transfer.Pin(job);
+                            job.Finish(trial);
+                            candidate=job.Evaluate(trial,layer,side,patchNodes==extended);
+                        }
+                        catch(InvalidDataException ex)
+                        {
+                            if(failure==null)failure=ex;
+                            skipped.Add("Skipped rings="+layer+" colour="+side+" extended="+(patchNodes==extended)+": "+ex.Message);
+                            continue;
+                        }
+                        options.Add(candidate);
+                        if(candidate.Better(winner)){winner=candidate;best=trial;choice=job;}
+                    }
                 }
             }
-            Plan.Check(best.Cells.Count<4*ids.Length,"Selection covers the entire plate. Use global refinement.");
-            var audit=RoundedAudit(best);
-            int warnings=audit.Skip(1).Count(s=>!s.Contains(",span,"));
+            if(best==null && failure!=null)throw failure;
+            Plan.Check(best!=null,"Selection covers the entire plate. Use global refinement.");
+            var before=winner;
+            var changes=choice.RepairSpans(ref best,ref winner);
+            options[options.IndexOf(before)]=winner;
+            var audit=winner.Rows;
+            int warnings=winner.RoundedFlags[0]+winner.RoundedFlags[1];
+            var summary=new AdaptiveSummary{Transferred=transfer!=null,Direct=args.Length==12,Layouts=options.Count,Quads=best.Cells.Count,Rim=winner.RoundedFlags[0],
+                Bearing=winner.RoundedFlags[1],Span=winner.RoundedFlags[2],BeforeSpan=before.RoundedFlags[2],Review=winner.Review[0]+winner.Review[1]};
+            best.Result.Notes.Add("Compared "+options.Count+" adaptive layouts. Selected "+winner.Layer+" rings, extended = "+winner.Extended+", precision adjustments = "+winner.Corrections+". See adaptive-options.csv.");
             best.Result.Notes.Add("Result-driven refinement. Step is a local estimate. See adaptive.csv for source IDs and rounded-review.csv for five-decimal coordinates.");
             best.Result.Notes.Add("Severe perimeter or bearing flags after rounding: "+warnings+". Check actual solver input before accepting another pass.");
+            best.Result.Notes.Add("Severe span flags after rounding: "+summary.Span+". Edge or bearing cells for review at either precision: "+summary.Review+".");
+            best.Result.Notes.AddRange(skipped);
+            best.Result.Notes.Add("Span repair: "+before.Severity[2]+" to "+winner.Severity[2]+" severe cells, "+(changes.Count-1)+" moved nodes. See span-moves.csv.");
+            if(transfer!=null)best.Result.Notes.Add("The geometry report covers mesh.lira.txt only. See loaded.lira.txt and transfer-balance.csv for the complete transferred model.");
+            if(args.Length==12)best.Result.Notes.Add("Direct force projection from the original model. See support-loads.csv for "+transfer.SupportCount+" bearing regions.");
             Output.Export(best,args[8],delegate(string dir){
+            old.WriteRegions(dir,ids,moments,lc);
+            File.WriteAllLines(Path.Combine(dir,"span-moves.csv"),changes);
+            File.WriteAllLines(Path.Combine(dir,"span-before-rounded.csv"),before.Rows);
+            if(transfer!=null)transfer.Export(dir,choice,best);
             File.WriteAllLines(Path.Combine(dir,"rounded-review.csv"),audit);
+            File.WriteAllLines(Path.Combine(dir,"adaptive-options.csv"),
+                new[]{"selected,rings,colour,extended,quads,adjusted_nodes,severe_rim,severe_support,severe_span,rounded_rim,rounded_support,rounded_span,review_rim,review_support,review_span"}
+                .Concat(options.Select(o=>o.Row(o==winner))));
             File.WriteAllLines(Path.Combine(dir,"adaptive.csv"),
                 new[]{"child,source_fe,case,principal_abs,indicator,seed"}.Concat(choice.parents.Select((k,i)=>
                     (i+1)+","+ids[k]+","+lc+","+Numbers.F(moments[k])+","+Numbers.F(score[k])+","+(score[k]>=peak*.90?1:0))));
             File.WriteAllLines(Path.Combine(dir,"adaptive-inputs.txt"),args.Skip(1).Take(4).Select(s=>SolvedMesh.Digest(s)+"  "+Path.GetFileName(s))
-                .Concat(new[]{"property="+prop+" case="+lc+" rings="+rings,"Geometry only. Reapply and check loads, supports and springs before solving."}));
+                .Concat(new[]{"property="+prop+" case="+lc+" rings="+rings,transfer==null?
+                    "Geometry only. Reapply and check loads, supports and springs before solving.":"Transfer enabled. See transfer.txt and loaded.lira.txt."}));
             });
-            Console.WriteLine("Edge or bearing flags at solver precision: "+warnings);
+            Console.WriteLine(summary.Describe());
             Console.WriteLine("Marked "+seed.Length+" source cells. "+ids.Length+" -> "+best.Cells.Count+" quads.");
-            return warnings;
+            return summary;
         }
     }
 }

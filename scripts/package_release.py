@@ -14,7 +14,16 @@ args.output.mkdir(parents=True, exist_ok=True)
 common = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "docs/format.md", "docs/manual-integration.md"]
 packages = {
     "ModelConverter-windows-x64-0.1.0.zip": ["bin/ScadLira.exe", "bin/scad-lira.exe", "tools/converter/README.md", "tools/converter/app.yaml", "examples/frame.lira.txt", "examples/plate.scad.txt"],
-    "SmartMesher-windows-x64-0.14.0.zip": ["bin/SmartMesher.exe", "bin/smart-mesher.exe", "tools/smart-mesher/README.md", "tools/smart-mesher/app.yaml", "tools/smart-mesher/wings.mesh", "tools/smart-mesher/junctions.mesh"],
+    "SmartMesher-windows-x64-0.18.0.zip": [
+        "bin/SmartMesher.exe", "bin/smart-mesher.exe",
+        *["tools/smart-mesher/" + item for item in (
+            "README.md", "CHANGELOG.md", "app.yaml", "wings.mesh", "junctions.mesh",
+            "local.mesh", "courtyard.mesh", "bearing.mesh", "edge-bays.mesh",
+            "steep.mesh", "beams.lira.txt", "transfer-example/source.mesh",
+            "transfer-example/mesh.lira.txt", "transfer-example/solver.txt",
+            "transfer-example/moments.csv", "transfer-example/original.txt",
+        )],
+    ],
 }
 provenance = {"source_repository": "https://github.com/freeCADelka/scad_lira", "source_commit": os.environ.get("GITHUB_SHA", "local-working-tree"),
               "runtime": "Microsoft .NET Framework 4.8, Windows x64", "compiler": "installed Framework64 csc.exe; /warn:4 /warnaserror+",
@@ -27,7 +36,7 @@ for name, members in packages.items():
                 raise ValueError("Missing or unsafe package input: " + relative)
             raw = path.read_bytes()
             provenance["files"][relative] = hashlib.sha256(raw).hexdigest()
-            archive.writestr(relative.removeprefix("bin/"), raw)
+            archive.writestr(relative.removeprefix("bin/").removeprefix("tools/smart-mesher/"), raw)
 checksums = []
 for name in packages:
     checksums.append(hashlib.sha256((args.output / name).read_bytes()).hexdigest() + "  " + name)

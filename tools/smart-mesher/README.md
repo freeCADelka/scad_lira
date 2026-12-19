@@ -2,16 +2,16 @@
 
 # Smart Mesher
 
-**Available · Preview 0.14.0 · Windows x64**
+**Experimental preview 0.18.0 · Windows x64** · Published download 0.14.0
 
-The release passes 368 automated checks, including adaptive subdivision, source-to-solver matching and the Windows interface. The portable download contains the desktop and console applications and synthetic examples.
+The development build passes 426 automated checks, including direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
 
 ### Adaptive mesh from solved plate moments
 
 Choose **Adaptive mesh…** in the desktop app. Supply the original contour plan, its previous mesh.lira.txt export, the actual LIRA solver input and a matching plate moment CSV. Select the property, load case and buffer width (2 to 12 rows). Choose a new output folder.
 
 ```text
-smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER
+smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]]
 smart-mesher converge steps.txt trend.csv 5 1
 ```
 
@@ -19,9 +19,65 @@ The optional last argument of converge restricts the comparison to one plate pro
 
 The adaptive mode accepts a single contour plan and the corresponding Q4 plate region. Solver IDs may be offset, but the selected property must preserve element order and coordinates. The program checks the contour, material, solver coordinates and completeness of the selected result set. Make sure the CSV comes from the same solve. Result IDs alone cannot prove provenance.
 
-The indicator adds 0.65 times the largest absolute jump across an edge to the larger absolute principal moment. Cells at 90% or more of the maximum seed the patch. These are selection heuristics. The program evaluates two vertex colours at two buffer widths, then prioritizes boundary and bearing quality. The new geometry has shared edge midpoints and all-quad transitions. It does not carry over loads, restraints or springs. Reapply and check them, solve in LIRA and use the new results for another pass.
+The indicator adds 0.65 times the largest absolute jump across an edge to the larger absolute principal moment. Cells at 90% or more of the maximum seed the patch. These are selection heuristics. The program evaluates two vertex colours at two buffer widths, then prioritizes boundary and bearing quality. The new geometry has shared edge midpoints and all-quad transitions. Geometry-only export remains the default. Reapply and verify loads, restraints and springs unless you explicitly request transfer.
 
 Inspect adaptive.csv for source IDs, adaptive-inputs.txt for input hashes and rounded-review.csv for severe shape flags on coordinates rounded to five decimal places. Compare with the real solver input. Further refinement can increase a point peak at a sharp corner even while fixed-area averages stabilize.
+
+#### Span repair in 0.18
+
+The adaptive workflow now checks the winning mesh for severe span defects before exporting. This step also covers inherited defects outside the refined patch. It leaves the element connectivity and type unchanged. It locks contour and opening nodes, nodes within bearing radii and, when transfer is enabled, the matched restraint nodes. In geometry-only mode the program has no physical restraint information.
+
+The repair considers two neighboring rows around the affected cells. It projects angle errors along their coordinate gradients and adjusts long and short edges. It limits each displacement to one quarter of the shortest incident edge. It discards the entire proposal if an element inverts, a node enters a bearing radius, a new review or severe flag appears at either precision, or the number of severe span cells fails to decrease. Interior vertices shared with rim cells may move. Inspect neighboring shapes even when flag counts improve.
+
+- **span-before-rounded.csv** records severe flags before this pass at five-decimal solver precision. Compare it with **rounded-review.csv**. The report also counts the union of full and rounded flags.
+- **span-moves.csv** lists accepted node changes in global metres and displacement magnitudes in millimetres. A header alone indicates that no change was applied.
+- **adaptive-options.csv** reports the final accepted geometry in the selected row. Use **quality.csv** for the broader review filter. A clear severe count alone cannot establish local accuracy.
+
+The regression fixture skews one interior node of a 6 m square plate with a 0.25 m grid. It checks repair away from the driving peak, verifies the bounded moves and repeats with a bearing over the defect. The protected case must retain its warning. Check the actual solver input and repeat the analysis after every geometry change.
+
+#### Direct transfer and bearing checks in 0.17
+
+When refining repeatedly, enable transfer and select **Original loads (optional)**. Use the same high-precision LIRA input TXT for each iteration. Leave this field empty for sequential transfer from the current solver input. Keep the current solver file, matching mesh and moment results together. Only the selected property's vertical nodal forces come from the original model. The current model supplies all restraints, foundation springs, material definitions and other plates.
+
+```text
+smart-mesher adapt transfer-example/source.mesh transfer-example/mesh.lira.txt transfer-example/solver.txt transfer-example/moments.csv 1 1 2 direct-output --transfer --original transfer-example/original.txt
+smart-mesher support-check PLAN.mesh MESH_A SOLVER_A MOMENTS_A MESH_B SOLVER_B MOMENTS_B PROPERTY CASE NEW.csv
+```
+
+The original model must satisfy the transfer format below. Its selected plate can have a different Q4 mesh. The program checks the property, elevation, contour, area, perimeter, loaded case IDs and force and moment resultants by case. Coordinates are in metres. Use the pre-import model with at least eight decimal places for precise boundary points. A boundary projection may move an application point by at most 0.00000005 m. Confirm that the case IDs refer to the same physical actions. Matching totals cannot rule out every incorrect load pattern.
+
+The selected forces are projected once from their original coordinates, replacing the sequential forces. The original source SHA-256 is recorded in transfer.txt. In transfer-forces.csv, use source_file with source_node to identify each contribution. transfer-map.csv always refers to the current geometry. Only loaded.lira.txt contains the transferred calculation model.
+
+- **projection-delta.csv** ranks changed nodes by absolute difference between direct and sequential loads in each case.
+- **support-loads.csv** compares signed nodal sums inside each bearing radius and reports the sum of absolute nodal changes. A point can enter or leave a region as a load moves to adjacent nodes. Overlapping regions must not be added together. These sums do not represent support reactions.
+- **input-support-moments.csv** describes the incoming solution for the selected case. After solving the export, run **support-check** with two matching sets of geometry, solver input and moments. It compares area-weighted means and peaks of the absolute principal moment in input units. Each bearing uses the local segment buffered by its radius, with 64 chords per semicircle. The mean weights each Q4 by its intersection area. The peak considers any cell with more than 1e-12 square metres of overlap. Changes are B minus A. Use consistent units and load cases in both tables.
+
+#### Adaptive transfer in 0.16
+
+Select **Transfer vertical nodal forces, restraints and uniform foundation springs** in the adaptive dialog. Import **loaded.lira.txt** into LIRA. Keep mesh.lira.txt as the geometry input for the next iteration. Run the analysis in LIRA and check solver coordinates, loads, reactions and local results before continuing.
+
+Try the [synthetic example](transfer-example/) from the extracted package directory. The supplied moments are artificial test values for selecting a patch. Use property 1, case 1 and two rings. The example contains a second plate and a second load case with forces of opposite signs.
+
+```text
+smart-mesher adapt transfer-example/source.mesh transfer-example/mesh.lira.txt transfer-example/solver.txt transfer-example/moments.csv 1 1 2 demo-output --transfer
+```
+
+The supported subset uses scheme 5, metres and tonne-force. Supply separate horizontal type 44 plates with GEI properties numbered from 1 without gaps, ordinary nodal restraints and global vertical nodal forces (0 3). The selected plate can have one positive vertical type 56 spring per node or no springs. Use this option only for a uniform, two-sided vertical foundation. The importer tests proportionality to nodal tributary areas within a rounding allowance. A matching numerical pattern alone cannot identify the physical support model. Other plate properties must have disjoint nodes. Unsupported sections, mixed spring fields and unsupported load records stop the export.
+
+- Existing restraint nodes are locked during smoothing. The selected plate is placed first in the new model. Node, element and spring property numbers can change.
+- Bilinear Q4 interpolation distributes each source force to the new nodes. The program checks nonnegative weights, unit sum and reproduction of the application point. A consistent nodal area integral redistributes the original total vertical stiffness.
+- **transfer-balance.csv** compares signed Fz, y Fz and −x Fz about the global origin by property and load case. It shows the original solver coordinates and the matched pre-rounding mesh separately. Case 0 records the stiffness sum. The program reads back the new file before publishing the folder.
+- **transfer-map.csv** lists node IDs, weights and restrained directions. **transfer-forces.csv** traces each contribution. Sum only contribution_tf because source and destination totals repeat. **transfer.txt** includes the loaded file hash.
+
+Sequential transfer uses forces already present on the previous solver mesh. Repeated projection can spread concentrations, even when resultants match. Use original forces whenever available. The transfer check covers exported actions and stiffness. Reaction equilibrium requires a separate solve.
+
+#### Transition selection in 0.15
+
+The four base layouts can each have an alternative that carries the finer mesh across nearby boundary or bearing cells. Growth stops after two passes or before doubling the initial active vertex count would be exceeded. A local search tests single and paired node moves in global coordinates. Each precision correction is limited to 0.00003 m from the smoothed location. Contours, opening edges and nodes outside the smoothing patch stay fixed during this search. The earlier smoothing step can move internal nodes. A bearing is a quality zone, not a prescribed mesh line.
+
+The program compares up to eight layouts at full precision and after rounding X and Y to five decimal places in metres. A severe flag means an angle below 59.99° or above 120.01°, or a longest-to-shortest edge ratio above 2.5. The broader review filter uses 75° to 105° and ratios up to 1.6 near edges and bearings or 2.0 elsewhere. These are geometric screening thresholds. A clear severe count alone does not establish solution accuracy.
+
+In `adaptive-options.csv`, the selected row has `selected=1`. Rim includes opening edges and cells that also touch bearings. Support counts exclude the rim. Span covers the rest. The severe and review columns count a cell once if either precision triggers the filter. Rounded columns count only severe flags at five decimals. The ranking minimizes severe rim and support counts first, then their rounded counts, then severe span flags, review counts by region and finally mesh size. Failed geometric trials are excluded and recorded in report.md when another trial succeeds.
 
 ### Fitted contours and plate moment checks
 
@@ -36,7 +92,7 @@ smart-mesher converge steps.txt trend.csv 5
 
 The second command is an offline postprocessor. Provide at least three lines of `step;solver-input.txt;moments.csv` in descending step order. Paths are relative to the manifest. Use actual LIRA solver inputs with horizontal plates (42 or 44) and optional springs (56), one section per plate, one consistent material ID per study region. Export matching comma-delimited RES data with header `case,element,type,section_count,Mx,My,Mxy` and a row for each plate and load case. Use the same units across runs. Verify matching loads, restraints, materials and result provenance separately. Geometry checks compare area and centroid per property.
 
-Output reports the area-weighted mean and 95th percentile of the larger absolute principal moment, the peak and its FE number, and absolute percentage changes relative to the previous run. A zero baseline followed by nonzero values requires review. Both consecutive pairs must meet the specified threshold. This diagnostic cannot establish convergence at singularities or replace engineering checks. Native SPF extraction, load projection and the LIRA solver are external to this CLI.
+Output reports the area-weighted mean and 95th percentile of the larger absolute principal moment, the peak and its FE number, and absolute percentage changes relative to the previous run. A zero baseline followed by nonzero values requires review. Both consecutive pairs must meet the specified threshold. This diagnostic cannot establish convergence at singularities or replace engineering checks. Native SPF extraction and solving the adaptive export require external software.
 
 [Model Converter](https://github.com/freeCADelka/scad_lira/tree/main/tools/converter)
 
@@ -44,7 +100,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.14.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.18.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
