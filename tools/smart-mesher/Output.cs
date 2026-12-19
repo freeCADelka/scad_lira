@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -23,7 +24,7 @@ namespace SmartMesher
                 (float)((bounds.Y+bounds.Height*.5-p.Y)/s+h/2+g.ViewBottom));
         }
 
-        public static void Draw(Graphics ctx,Grid g,Rectangle bounds,Cell selected,EdgeRun run=null)
+        public static void Draw(Graphics ctx,Grid g,Rectangle bounds,Cell selected,EdgeRun run=null,bool showField=false)
         {
             double w=g.Us.Last()-g.Us[0],h=g.ViewTop-g.ViewBottom;
             double s=Math.Min(bounds.Width/w,bounds.Height/h);
@@ -75,11 +76,26 @@ namespace SmartMesher
                     ctx.FillRectangle(brush,b.Left-6,b.Top-6,12,12);
                     ctx.DrawRectangle(Pens.White,b.Left-4,b.Top-4,8,8);
                 }
+                if(showField && g.Field!=null)
+                using(var pen=new Pen(Color.FromArgb(86,28,133),1.6f))
+                {
+                    var used=new HashSet<Tuple<int,int>>();
+                    foreach(var c in g.Cells)
+                    {
+                        var pts=c.Corners;
+                        float a=x((pts[0][0]+pts[1][0]+pts[2][0]+pts[3][0])*.25);
+                        float b=y((pts[0][1]+pts[1][1]+pts[2][1]+pts[3][1])*.25);
+                        if(!ctx.VisibleClipBounds.Contains(a,b) || !used.Add(Tuple.Create((int)(a/19),(int)(b/19))))continue;
+                        double angle=g.Field.Target(c.Id-1);
+                        float dx=(float)Math.Cos(angle)*6,dy=-(float)Math.Sin(angle)*6;
+                        ctx.DrawLine(pen,a-dx,b-dy,a+dx,b+dy);ctx.DrawLine(pen,a-dy,b+dx,a+dy,b-dx);
+                    }
+                }
                 if(run!=null)run.Draw(ctx,x,y);
             }
         }
 
-        public static void Image(Grid g,string path)
+        public static void Image(Grid g,string path,bool showField=false)
         {
             using(var bitmap=new Bitmap(1500,1030))
             using(var ctx=Graphics.FromImage(bitmap))
@@ -92,7 +108,8 @@ namespace SmartMesher
                 string detail=g.Cells.Count+" slab quads   /   "+g.Area.ToString("0.###",CultureInfo.InvariantCulture)+" m²";
                 ctx.DrawString("Smart Mesher   /   Z = "+Numbers.F(g.Input.Z)+" m   /   "+detail,title,ink,40,22);
                 ctx.DrawString("SCAD LIRA     /     LOCAL U–V PLAN     /     rotation "+Numbers.F(g.Input.Angle)+"°     /     target "+Numbers.F(g.Step)+" m",text,ink,44,82);
-                Draw(ctx,g,new Rectangle(64,144,1372,780),null);
+                Draw(ctx,g,new Rectangle(64,144,1372,780),null,null,showField);
+                if(showField)ctx.DrawString("Violet +   /   target axes",text,Brushes.Indigo,1160,82);
                 string[] tags={"Perimeter and openings","Support contact","Span","Review","Guides"};
                 Color[] colors={Edge,Supported,Interior,Alert,Ink};
                 int[] pos={50,435,760,990,1230};
@@ -126,10 +143,12 @@ namespace SmartMesher
             {
                 Archive(g,tmp,Dialect.Lira);
                 Archive(g,tmp,Dialect.Scad);
+                if(g.Field!=null)g.Field.Write(tmp);
                 if(g.Input.Paved!=null && g.Input.Paved.HasFaces)g.Input.Paved.InspectFaces(g,null,tmp,true);
                 SolvedMesh.Record(g,tmp);
                 if(g.Input.Recipe!=null) File.WriteAllText(Path.Combine(tmp,"source.mesh"),g.Input.Recipe);
                 Image(g,Path.Combine(tmp,"preview.png"));
+                if(g.Field!=null)Image(g,Path.Combine(tmp,"directions.png"),true);
                 using(var w=new StreamWriter(Path.Combine(tmp,"levels.csv"),false,new UTF8Encoding(true)))
                 {
                     w.WriteLine("level,z_m,first_slab_fe,last_slab_fe,quads,area_m2,boundary_m,perimeter_cells,support_cells,worst_perimeter_ratio,worst_support_ratio,review");
@@ -291,11 +310,15 @@ namespace SmartMesher
                     Console.WriteLine(Study.Run(args.Skip(1).Take(args.Length-2).ToArray(),args.Last(),new Choice(true,limit)));
                     return 0;
                 }
+                bool field=args.LastOrDefault()=="--cross-field";
+                if(field)args=args.Take(args.Length-1).ToArray();
                 var flags=args.Skip(4).ToArray();
                 Plan.Check(args.Length>=4 && flags.All(a=>a=="--local" || a=="--refine" || a=="--repair" || a=="--auto-direction") &&
                     flags.Distinct().Count()==flags.Length && !(flags.Contains("--local") && flags.Contains("--refine")),
-                    "smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine|--local] [--repair|--auto-direction]");
-                var grid=Grid.Build(Plan.Load(args[1],args[0],flags.Contains("--auto-direction")),Numbers.D(args[2]),flags.Contains("--refine"),flags.Contains("--local"),repair:flags.Contains("--repair") || flags.Contains("--auto-direction"));
+                    "smart-mesher plan|lira|scad INPUT STEP_METRES NEW_FOLDER [--refine|--local] [--repair|--auto-direction] [--cross-field]");
+                var inputPlan=Plan.Load(args[1],args[0],flags.Contains("--auto-direction"));
+                if(field)inputPlan.EnableCross();
+                var grid=Grid.Build(inputPlan,Numbers.D(args[2]),flags.Contains("--refine"),flags.Contains("--local"),repair:flags.Contains("--repair") || flags.Contains("--auto-direction"));
                 Output.Export(grid,args[3]);
                 Console.WriteLine(grid.Floors.Count+" level(s)   |   "+grid.Summary());
                 if(grid.Input.Direction!=null)Console.WriteLine("U axis in degrees = "+Numbers.F(grid.Input.Angle)+"   |   See direction.csv");

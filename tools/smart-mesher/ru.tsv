@@ -421,6 +421,12 @@ An original node lies outside the refined plate.	Исходный узел ок�
 Span before repair: {0}.	В пролёте до правки — {0}.
 Total for review after regularization: {0} to {1}.	Всего КЭ для проверки до и после улучшения — {0} и {1}.
 Mesh layout	Построение сетки
+Cross field alignment	Выравнивание по полю направлений
+Show field	Показать поле
+Cross field changed a protected zone.	Изменилась принадлежность КЭ к защищённой зоне.
+Cross field needs a contour plan or fitted footprints.	Для поля направлений нужен контур плиты или сечения опор.
+Specify cross-field once without arguments.	Укажите cross-field один раз без параметров.
+FE {0}   /   target {1:0.0}°   /   mesh {2:0.0}°   /   misalignment {3:0.0}°	КЭ {0}   /   поле {1:0.0}°   /   сетка {2:0.0}°   /   отклонение {3:0.0}°
 Footprints	Сечения
 Support footprints	Контуры опор
 Blue outlines are fitted faces. Edit sizes in metres and angles in degrees. Add restraints and loads separately.	Синим показаны грани опор. Размеры в метрах, углы в градусах. Закрепления и нагрузки задаются отдельно.

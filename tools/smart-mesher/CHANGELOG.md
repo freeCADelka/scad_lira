@@ -1,5 +1,18 @@
 # Smart Mesher changes
 
+## 0.22.0 · Experimental preview
+
+Add opt-in [cross-field alignment](README.md#cross-field-for-skew-wings-in-022)
+to contour plans and adaptive refinement. Fit local directions around skew
+wings with fixed boundary nodes and unchanged connectivity. Inspect target
+crosses and deviations in the English or Russian desktop interface and
+compare pre/post metrics in CSV. The existing mesher remains the default.
+
+Windows checks passed with `tools\smart-mesher\build.cmd test` (486)
+and `test.cmd` (39). Coverage includes a quarter-turn wrap, an orthogonal
+control, a skew bearing, fixed rims and openings, adaptive transfer with
+fitted supports, invalid inputs, field export and desktop controls.
+
 ## 0.21.0 · Experimental preview
 
 Fit explicit wall, column and pier faces and axes, including isolated rotated

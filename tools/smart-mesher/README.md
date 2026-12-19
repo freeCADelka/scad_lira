@@ -2,9 +2,29 @@
 
 # Smart Mesher
 
-**Experimental preview 0.21.0 · Windows x64** · Published download 0.14.0
+**Experimental preview 0.22.0 · Windows x64** · Published download 0.14.0
 
-The development build passes 468 automated checks, including fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 486 automated checks, including cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Cross field for skew wings in 0.22
+
+Open [wings.mesh](wings.mesh), set the spacing to 0.30 m and select **Cross field alignment** before building. Turn on **Show field** and zoom in to see the violet target axes. Hover over a cell to compare its orientation with the target. For a reproducible pair, use two new output folders.
+
+```text
+smart-mesher plan wings.mesh 0.30 baseline
+smart-mesher plan wings.mesh 0.30 aligned --cross-field
+```
+
+Alternatively add one line containing `cross-field` to a contour or fitted-footprint recipe. This option is off by default. In adaptive refinement use the same checkbox or append `--cross-field` last, after any transfer and structured options. The field acts on the selected mesh before force transfer. Repeat the solver run and compare reactions, local extrema and averages over the same physical areas.
+
+The local U,V frame still follows the core. Each Q4 has a target cross, with directions 90° apart treated as equivalent. The algorithm averages (cos 4θ, sin 4θ) over shared edges, biased towards rim and void tangents, finite bearing segments, fitted rectangles and weakly towards the original mesh. Point bearings supply no angle. Up to 140 alternating sweeps relax this field. A small vector magnitude indicates competing directions. A near-zero vector falls back to the original orientation.
+
+Up to 65 position updates reduce field mismatch and angles between adjacent elements while penalizing skew and stretch. Rim, opening, fitted footprint and pinned nodes stay fixed. Interior field steps are bounded relative to the original shortest incident edge (45%, reduced to 18% inside bearings). Plain unfitted plans may also use the existing simultaneous span repair for severe cells. The field stage preserves connectivity and checks cell shape at full and rounded solver precision. It retains a candidate only if global field error, RMS turn and largest turn do not increase within numerical tolerance. Local turns and aspect ratios can still increase. These are tuning parameters and diagnostics, with no design-code acceptance implied.
+
+* `directions.png` overlays sampled crosses. `directions.csv` lists each element centre in metres, target, original and fitted rotations in degrees, and mean absolute turn to edge neighbours. Confidence is the relaxed vector length, with no statistical interpretation.
+* `field-check.csv` compares confidence-weighted RMS misalignment, unweighted RMS and peak absolute turn across shared edges, shape counts and moved nodes. The measured angle is the polar rotation at the Q4 centre, compared modulo 90°. It describes geometry only.
+
+Existing contour restrictions apply. The field cannot remove extraordinary vertices, change the core frame, infer missing contact geometry or add restraints. Inspect transitions, shape flags and load balance before re-solving. This preview has no independent engineering validation.
 
 ### Support footprints in 0.21
 
@@ -157,7 +177,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.21.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.22.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

@@ -34,6 +34,12 @@ namespace SmartMesher
         public string Recipe;
         public Boundary Outline;
         public Paving Paved;
+        public bool Cross;
+        public void EnableCross()
+        {
+            Check(Paved!=null,"Cross field needs a contour plan or fitted footprints.");
+            if(!Cross){Cross=true;Recipe+=Environment.NewLine+"cross-field"+Environment.NewLine;}
+        }
         public Axes Direction;
         public readonly Structure Members=new Structure();
         public double Map(double u,double v){return Outline==null?v:Outline.Map(u,v);}
@@ -78,6 +84,11 @@ namespace SmartMesher
                 {
                     string kind=row[0].ToLowerInvariant();
                     var a=row.Skip(1).Select(Numbers.D).ToArray();
+                    if(kind=="cross-field")
+                    {
+                        Check(!p.Cross && a.Length==0,"Specify cross-field once without arguments.");
+                        p.Cross=true;continue;
+                    }
                     if(kind=="wall-face" || kind=="column-face" || kind=="pier-face")
                     {
                         if(p.Paved==null)p.Paved=new Paving();
@@ -140,6 +151,7 @@ namespace SmartMesher
                 }
                 p.Paved.Check(p);return p;
             }
+            Check(!p.Cross,"Cross field needs a contour plan or fitted footprints.");
             if(polygon!=null)Polygon.Attach(p,polygon);
             else if(p.Outline!=null)((Envelope)p.Outline).Attach(p);
             Check(p.Tiles.Count>0 && p.Original.Properties.Count==1,"At least one slab and one plate property are required.");

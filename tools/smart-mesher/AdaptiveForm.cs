@@ -14,6 +14,7 @@ namespace SmartMesher
         readonly Label info=new Label();
         readonly Button view=new Button();
         readonly CheckBox transfer=new CheckBox();
+        readonly CheckBox field=new CheckBox{Name="CrossField"};
         readonly ComboBox layout=new ComboBox();
         readonly TextBox original=new TextBox();
         readonly Button browseOriginal=new Button();
@@ -26,7 +27,8 @@ namespace SmartMesher
             ClientSize=new Size(810,655);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;MinimizeBox=false;BackColor=Color.White;
             var caption=new Label{Text=Ui.T("Refine a solved plate"),ForeColor=Output.Ink,Font=new Font("Segoe UI",15,FontStyle.Bold)};
-            caption.SetBounds(22,16,760,40);Controls.Add(caption);
+            caption.SetBounds(22,16,470,40);Controls.Add(caption);
+            field.Text=Ui.T("Cross field alignment");field.SetBounds(504,16,284,40);Controls.Add(field);
             for(int i=0;i<5;i++)
             {
                 int row=i,y=70+i*43;
@@ -43,6 +45,7 @@ namespace SmartMesher
                 var n=new NumericUpDown{Minimum=i==2?2:1,Maximum=i==2?12:10000000,Value=i==2?5:1,AccessibleName=lab.Text};
                 n.SetBounds(x+145,290,92,28);values[i]=n;Controls.Add(n);
             }
+            transfer.Name="TransferLoads";
             transfer.Text=Ui.T("Transfer vertical nodal forces, restraints and uniform foundation springs");
             transfer.SetBounds(24,328,760,31);Controls.Add(transfer);
             var sourceLabel=new Label{Text=Ui.T("Original loads (optional)")};
@@ -111,7 +114,7 @@ namespace SmartMesher
         }
         async void Build(object sender,EventArgs e)
         {
-            layout.Enabled=run.Enabled=view.Enabled=transfer.Enabled=original.Enabled=browseOriginal.Enabled=false;UseWaitCursor=true;
+            field.Enabled=layout.Enabled=run.Enabled=view.Enabled=transfer.Enabled=original.Enabled=browseOriginal.Enabled=false;UseWaitCursor=true;
             info.Text=Ui.T("Checking the previous mesh and refining…");
             try
             {
@@ -126,12 +129,16 @@ namespace SmartMesher
                     Array.Resize(ref a,a.Length+1);
                     a[a.Length-1]=layout.SelectedIndex==1?"--structured":"--structured-fine";
                 }
+                if(field.Checked)
+                {
+                    Array.Resize(ref a,a.Length+1);a[a.Length-1]="--cross-field";
+                }
                 var summary=await Task.Run(()=>Paving.Adapt(a));
                 info.Text=summary.Describe();
                 result=Path.GetFullPath(a[8]);view.Enabled=true;
             }
             catch(Exception ex){info.Text=Ui.Diagnostic(ex.Message);}
-            finally{UseWaitCursor=false;layout.Enabled=run.Enabled=transfer.Enabled=true;original.Enabled=browseOriginal.Enabled=transfer.Checked;}
+            finally{UseWaitCursor=false;field.Enabled=layout.Enabled=run.Enabled=transfer.Enabled=true;original.Enabled=browseOriginal.Enabled=transfer.Checked;}
         }
     }
 }

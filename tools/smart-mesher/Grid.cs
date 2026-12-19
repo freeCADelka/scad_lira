@@ -72,6 +72,7 @@ namespace SmartMesher
         public int LocalRevision;
         public Junctions JunctionStudy;
         public Perimeter Repair;
+        public Paving.CrossField Field;
         // A signed index addresses one original strip across all connected levels.
         internal int Strip(double coordinate,bool alongU)
         {
@@ -117,7 +118,7 @@ namespace SmartMesher
             {
                 Plan.Check(h>=.005 && h<=100,"Maximum step must be between 0.005 and 100 m.");
                 var result=new Grid(p,h,true,new Model());
-                p.Paved.Build(result);return result;
+                p.Paved.Build(result);return p.Cross?Paving.Align(result):result;
             }
             int revision=!local?0:!gradeTips?1:!junctions?2:3;
             Plan.Check(!repair || !p.Members.Stacked,"Perimeter repair is unavailable for nested wall rows.");

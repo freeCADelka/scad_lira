@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Smart Mesher")]
 [assembly: AssemblyProduct("SCAD LIRA Structural Engineering Toolbox")]
-[assembly: AssemblyVersion("0.21.0.0")]
-[assembly: AssemblyFileVersion("0.21.0.0")]
+[assembly: AssemblyVersion("0.22.0.0")]
+[assembly: AssemblyFileVersion("0.22.0.0")]
 
 namespace SmartMesher
 {
@@ -16,6 +16,7 @@ namespace SmartMesher
     {
         public Grid Mesh;
         public bool AssemblyMode;
+        public bool ShowField;
         public int Level;
         Grid Floor {get{return Mesh.Floors[Level];}}
         public Action<string> Status;
@@ -109,6 +110,7 @@ namespace SmartMesher
             if(cell==focus)return;
             focus=cell;
             Status(cell==null?null:
+                ShowField && Floor.Field!=null?Floor.Field.Describe(cell.Id-1):
                 Ui.F("FE {0}   /   {1}   /   {2:0.####} m²   /   min {3:0.#}°   /   ratio {4:0.00}   /   J {5:0.000}",
                 cell.Id,Ui.T(cell.Zone),cell.Area,cell.MinAngle,cell.Ratio,cell.Scaled));
             Invalidate();
@@ -119,7 +121,7 @@ namespace SmartMesher
             if(Mesh!=null && view.Width>0 && view.Height>0)
             {
                 if(AssemblyMode)AssemblyView.Draw(e.Graphics,Mesh,view);
-                else Output.Draw(e.Graphics,Floor,view,focus,Run);
+                else Output.Draw(e.Graphics,Floor,view,focus,Run,ShowField);
             }
             else TextRenderer.DrawText(e.Graphics,Ui.T("Build the mesh to preview the current input"),Font,ClientRectangle,
                 Color.SlateGray,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
@@ -139,10 +141,21 @@ namespace SmartMesher
         readonly ComboBox levels=new ComboBox();
         readonly CheckBox refine=new CheckBox(),local=new CheckBox(),repair=new CheckBox();
         readonly CheckBox direction=new CheckBox{Name="AutoDirection",Checked=true};
+        readonly CheckBox cross=new CheckBox{Name="CrossField"};
+        readonly CheckBox showField=new CheckBox{Name="ShowField"};
+        const string CrossLine=@"(?im)^[ \t]*cross-field[ \t]*(?=#|\r?$)";
+        void SyncField()
+        {
+            bool fitted=mode=="plan" && System.Text.RegularExpressions.Regex.IsMatch(plan.Text,
+                @"(?im)^[ \t]*(contour|wall-face|pier-face|column-face)[ \t]");
+            cross.Visible=fitted;
+            direction.Visible=mode=="plan" && !fitted;
+            cross.Checked=fitted && System.Text.RegularExpressions.Regex.IsMatch(plan.Text,CrossLine);
+        }
         bool impliedRepair,manualRepair;
         void SyncDirection()
         {
-            direction.Visible=mode=="plan";
+            SyncField();
             bool active=mode=="plan" && direction.Checked;
             if(active && !impliedRepair){manualRepair=repair.Checked;repair.Checked=true;}
             if(!active && impliedRepair)repair.Checked=manualRepair;
@@ -290,12 +303,12 @@ namespace SmartMesher
         {
             AutoScaleMode=AutoScaleMode.None;
             Font=new Font("Segoe UI",10);ForeColor=Output.Ink;BackColor=Color.White;
-            Text="Smart Mesher 0.21.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
+            Text="Smart Mesher 0.22.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
             ClientSize=new Size(1140,710); MinimumSize=new Size(1070,665);
             var top=new Panel{Dock=DockStyle.Top,Height=66,BackColor=Output.Ink,ForeColor=Color.White};
             var brand=Caption(top,"Smart Mesher",20,0,254,64);
             brand.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
-            var tag=Caption(top,"0.21.0",254,0,64,64);
+            var tag=Caption(top,"0.22.0",254,0,64,64);
             var adaptive=new Button{Name="AdaptiveRefinement"};
             ButtonAt(top,adaptive,"Adaptive mesh…",323,15,211,delegate{
                 using(var dlg=new AdaptiveForm())dlg.ShowDialog(this);
@@ -340,6 +353,13 @@ namespace SmartMesher
             direction.Text=Ui.T(captions[direction]);
             direction.CheckedChanged+=delegate{SyncDirection();InvalidateModel(null,null);};
             left.Controls.Add(direction);
+            cross.SetBounds(18,left.Height-286,310,30);cross.Anchor=direction.Anchor;
+            captions.Add(cross,"Cross field alignment");cross.Text=Ui.T(captions[cross]);
+            cross.Click+=delegate{
+                if(cross.Checked)plan.AppendText(Environment.NewLine+"cross-field"+Environment.NewLine);
+                else plan.Text=System.Text.RegularExpressions.Regex.Replace(plan.Text,CrossLine,"");
+            };
+            left.Controls.Add(cross);
             refine.SetBounds(18,left.Height-256,304,31);
             refine.Text=Ui.T("Extra refinement at supports");
             refine.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
@@ -398,6 +418,10 @@ namespace SmartMesher
             right.Controls.Add(canvas);
             ButtonAt(right,toggle,"3D joints",right.Width-122,51,106,ToggleView,false);
             toggle.Anchor=AnchorStyles.Right|AnchorStyles.Top;
+            showField.SetBounds(right.Width-155,52,145,35);showField.Anchor=toggle.Anchor;
+            captions.Add(showField,"Show field");showField.Text=Ui.T(captions[showField]);
+            showField.CheckedChanged+=delegate{canvas.ShowField=showField.Checked;canvas.Invalidate();};
+            right.Controls.Add(showField);
             status.SetBounds(20,right.Height-50,right.Width-40,41);status.TextAlign=ContentAlignment.MiddleLeft;
             status.Anchor=AnchorStyles.Left|AnchorStyles.Bottom|AnchorStyles.Right;
             status.ForeColor=Output.Teal;right.Controls.Add(status);
@@ -410,6 +434,7 @@ namespace SmartMesher
             };
             MakeInspector(right);
             step.TextChanged+=InvalidateModel;plan.TextChanged+=InvalidateModel;
+            plan.TextChanged+=delegate{SyncField();};
             UseLevels();
         }
         void ChangeLanguage(object sender,EventArgs e)
@@ -517,6 +542,7 @@ namespace SmartMesher
             invalid=false;series.Enabled=false;
             if(mode=="plan" && planLabel!=null)source.Text=Ui.T(planLabel);
             toggle.Visible=false;canvas.AssemblyMode=false;toggle.Text=Ui.T("3D joints");
+            showField.Visible=false;
             canvas.Mesh=null;canvas.Fit();export.Enabled=false;canvas.Level=0;
             levels.Visible=false;levels.Items.Clear();
             summary.Text=Ui.T("Input changed");status.Text=Ui.T("Rebuild before exporting.");
@@ -577,6 +603,7 @@ namespace SmartMesher
                 series.Enabled=true;
                 canvas.Mesh=g;canvas.Fit();export.Enabled=inspect.Enabled=true;
                 toggle.Visible=p.Members.Contacts.Count>0;
+                showField.Visible=g.Field!=null;
                 levels.Visible=g.Floors.Count>1;
                 levels.SelectedIndex=g.Floors.Count>1?0:1;
                 UpdateStatus();

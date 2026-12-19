@@ -87,6 +87,12 @@ namespace SmartMesher
             Test(File.ReadAllLines(Path.Combine(next,"adaptive-options.csv")).Length==5,
                 "Four distinct base options when the patch is clear of bearings and edges");
             Reject(()=>Paving.Adapt(args),"new output");
+            string alignedDir=Path.Combine(root,"adaptive-field");
+            Paving.Adapt(args.Take(8).Concat(new[]{alignedDir,"--cross-field"}).ToArray());
+            var alignedMesh=Reader.Read(Path.Combine(alignedDir,"mesh.lira.txt"),Dialect.Lira);
+            Test(refined.Elements.Select(e=>e.Key).SequenceEqual(alignedMesh.Elements.Select(e=>e.Key)) &&
+                File.ReadLines(Path.Combine(alignedDir,"directions.csv")).Count()==refined.Elements.Count+1,
+                "Align the adaptive winner without changing its element topology");
             using(var form=new AdaptiveForm())Test(form.Controls.Count>=20,"Adaptive desktop controls");
             PrecisionChecks(root);
             TransferChecks(root);
@@ -105,6 +111,52 @@ namespace SmartMesher
                 }
             }
             Ui.Russian=false;
+        }
+
+        static void FieldChecks(string root)
+        {
+            double rad=Math.PI/180;
+            Test(Near(Paving.CrossField.Wrap(89*rad),-rad) && Near(Paving.CrossField.Wrap(-88*rad),2*rad) &&
+                Near(Paving.CrossField.Wrap(180*rad),0),"Cross-field wrap preserves quarter-turn equivalence");
+            string block="plate 1000 .2 .3\ncontour 0 0 8 0 8 8 0 8\n";
+            Reject(()=>Plan.Parse(block+"cross-field 1"),"without arguments");
+            Reject(()=>Plan.Parse(block+"cross-field\ncross-field"),"once");
+            Reject(()=>Plan.Parse(Base+"cross-field"),"contour plan");
+            var plain=Grid.Build(Plan.Parse(block),.5);
+            var aligned=Grid.Build(Plan.Parse(block+"cross-field"),.5);
+            Test(plain.Field==null && aligned.Field!=null && plain.Result.Nodes.SelectMany(v=>v).SequenceEqual(
+                aligned.Result.Nodes.SelectMany(v=>v)),"No drift in an orthogonal mesh");
+            var guided=Grid.Build(Plan.Parse(block+"bearing 1 1 7 5 .8\ncross-field"),.5);
+            Test(guided.Cells.Any(c=>Math.Abs(guided.Field.Target(c.Id-1))>10*rad),"Finite wall steers the local field");
+            foreach(string file in new[]{"wings.mesh","faces.mesh"})
+            {
+                var p=Plan.Load(file,"plan");double spacing=file=="wings.mesh"?.3:.2;
+                var original=Grid.Build(p,spacing);
+                var other=Plan.Load(file,"plan");other.EnableCross();
+                var g=Grid.Build(other,spacing);
+                var dir=Path.Combine(root,file+"-field");
+                Output.Export(g,dir);
+                var table=File.ReadAllLines(Path.Combine(dir,"field-check.csv")).Skip(1).Select(s=>s.Split(',')).ToArray();
+                Test(table.Length==2 && Enumerable.Range(1,5).All(i=>Numbers.D(table[1][i])<=Numbers.D(table[0][i])) &&
+                    Numbers.D(table[1][2])<Numbers.D(table[0][2]) && int.Parse(table[1][6])>0,"Field, turns and shape guards "+file);
+                Test(Near(original.Area,g.Area) && Near(original.Rim,g.Rim) && original.Result.Elements.Select(t=>t.Key)
+                    .SequenceEqual(g.Result.Elements.Select(t=>t.Key)),"Preserve connectivity and area "+file);
+                var owners=new Dictionary<Tuple<int,int>,int>();
+                foreach(var e in original.Result.Elements)
+                {
+                    int[] t={e.Nodes[0],e.Nodes[1],e.Nodes[3],e.Nodes[2]};
+                    for(int i=0;i<4;i++)
+                    {
+                        int a=t[i],b=t[(i+1)%4];var edge=Tuple.Create(Math.Min(a,b),Math.Max(a,b));
+                        int n;owners.TryGetValue(edge,out n);owners[edge]=n+1;
+                    }
+                }
+                Test(owners.Where(e=>e.Value==1).All(e=>new[]{e.Key.Item1,e.Key.Item2}.All(i=>
+                    original.Result.Nodes[i-1].SequenceEqual(g.Result.Nodes[i-1]))),"Exact rim and hole coordinates "+file);
+                Test(File.ReadLines(Path.Combine(dir,"directions.csv")).Count()==g.Cells.Count+1 &&
+                    File.Exists(Path.Combine(dir,"directions.png")) && Plan.Load(Path.Combine(dir,"source.mesh"),"plan").Cross,
+                    "Reproducible field export "+file);
+            }
         }
 
         static void FootprintChecks(string root)
@@ -172,6 +224,14 @@ namespace SmartMesher
             Test(loaded.Direct && File.Exists(Path.Combine(direct,"loaded.lira.txt")) &&
                 File.ReadLines(Path.Combine(direct,"face-loads.csv")).Skip(1).First()=="1,10,column,1,25,169,9,169,160",
                 "Project original forces, springs and restraints through nested face rows");
+            var withField=direct+"-field";
+            Paving.Adapt(new[]{"adapt",fitted,Path.Combine(example,"mesh.lira.txt"),Path.Combine(example,"solver.txt"),
+                Path.Combine(example,"moments.csv"),"1","1","2",withField,"--transfer","--original",Path.Combine(example,"original.txt"),"--cross-field"});
+            var initialMesh=Reader.Read(Path.Combine(example,"mesh.lira.txt"),Dialect.Lira);
+            var movedMesh=Reader.Read(Path.Combine(withField,"mesh.lira.txt"),Dialect.Lira);
+            Test(initialMesh.Nodes.All(a=>movedMesh.Nodes.Any(b=>a.SequenceEqual(b))) &&
+                File.ReadAllLines(Path.Combine(direct,"face-loads.csv")).SequenceEqual(File.ReadAllLines(Path.Combine(withField,"face-loads.csv"))),
+                "Cross field retains original nodes and fixed-face transfer totals");
         }
 
         static void RegularizationChecks(string root)
@@ -300,7 +360,8 @@ namespace SmartMesher
                 "Per-node contribution ledger reproduces both ends of each transfer");
             using(var form=new AdaptiveForm())
             {
-                var box=form.Controls.OfType<CheckBox>().Single();
+                var box=form.Controls.OfType<CheckBox>().Single(b=>b.Name=="TransferLoads");
+                Test(!form.Controls.OfType<CheckBox>().Single(b=>b.Name=="CrossField").Checked,"Adaptive field opt-in");
                 Test(!box.Checked && box.Text.Contains("vertical nodal forces"),"Geometry-only default in the desktop app");
                 box.Checked=true;
                 Test(form.Controls.OfType<Label>().Any(l=>l.Text.Contains("All load cases")),"Desktop transfer scope hint");
@@ -1404,6 +1465,7 @@ namespace SmartMesher
             {
                 AdaptiveChecks(root);
                 FootprintChecks(root);
+                FieldChecks(root);
                 var wing=Plan.Load("wings.mesh","plan");
                 var paved=Grid.Build(wing,.3);
                 Test(Near(paved.Area,142.002) && paved.Cells.All(tile=>tile.Area>0 && tile.Scaled>0) &&
@@ -1539,6 +1601,8 @@ namespace SmartMesher
                     var buttons=form.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<Button>()).ToArray();
                     buttons.Single(btn=>btn.Name=="FaceExample").PerformClick();
                     Test(form.Current!=null && form.Current.Input.Paved.HasFaces && Near(form.Current.Area,136),"Desktop footprint example");
+                    var cross=(CheckBox)form.Controls.Find("CrossField",true).Single();
+                    Test(cross.Visible && !cross.Checked,"Offer local field for fitted contours");
                     form.UseLevels();
                     buttons.Single(btn=>btn.Text=="Plan").PerformClick();
                     Test(form.Current!=null && Near(form.Current.Area,210.6) && form.Current.Applied==2 && !box.Visible,"Switch to the editable polygon example");

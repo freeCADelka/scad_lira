@@ -221,13 +221,16 @@ namespace SmartMesher
         }
         public static AdaptiveSummary Adapt(string[] args)
         {
+            bool field=args.LastOrDefault()=="--cross-field";
+            if(field)args=args.Take(args.Length-1).ToArray();
             bool dense=args.LastOrDefault()=="--structured-fine";
             bool structured=dense || args.LastOrDefault()=="--structured";
             if(structured)args=args.Take(args.Length-1).ToArray();
             Plan.Check(args.Length==9 || (args.Length==10 && args[9]=="--transfer") ||
                 (args.Length==12 && args[9]=="--transfer" && args[10]=="--original"),
-                "smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]] [--structured|--structured-fine]");
+                "smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]] [--structured|--structured-fine] [--cross-field]");
             var p=Plan.Load(args[1],"plan");int[] ids;
+            if(field)p.EnableCross();
             int prop=int.Parse(args[5]),lc=int.Parse(args[6]),rings=int.Parse(args[7]);
             Plan.Check(p.Paved!=null && prop>0 && lc>0 && rings>=2 && rings<=12,"Use a contour plan, positive IDs and 2 to 12 rings.");
             Plan.Check(!Directory.Exists(args[8]) && !File.Exists(args[8]),"Choose a new output directory.");
@@ -258,6 +261,7 @@ namespace SmartMesher
                 if(old.HasFaces)
                 {
                     choice=old.RefineFaces(source,patch,h);
+                    if(p.Cross)foreach(V vertex in old.nodes)choice.restrained.Add(choice.Node(vertex));
                     if(transfer!=null)transfer.Pin(choice);
                     best=new Grid(p,h,true,new Model());
                     choice.Finish(best,choice.finished);
@@ -310,6 +314,16 @@ namespace SmartMesher
                 prior=regular;
                 choice=Structured(choice,old,p,Array.IndexOf(score,peak),dense,ref best,ref winner);
                 options.Add(winner);
+            }
+            if(p.Cross)
+            {
+                best=Align(best,choice);
+                var previous=winner;
+                winner=choice.Evaluate(best,previous.Layer,previous.Side,previous.Extended);
+                Plan.Check(winner.Severity.Sum()<=previous.Severity.Sum() && winner.Review.Zip(previous.Review,(a,b)=>a<=b).All(ok=>ok),
+                    "Cross field changed a protected zone.");
+                options[options.IndexOf(previous)]=winner;
+                if(structured)choice.parents=Transfer.SourceCells(old,choice);
             }
             var audit=winner.Rows;
             if(old.HasFaces)best.Result.Notes.Add("Fitted contact rows refined without relocating any original node. Opposite-edge splits can propagate across the whole plate.");
