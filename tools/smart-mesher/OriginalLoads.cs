@@ -204,6 +204,29 @@ namespace SmartMesher
                         }
                     }
                 }
+                if(old.HasFaces)
+                using(var w=new StreamWriter(Path.Combine(dir,"face-loads.csv")))
+                {
+                    w.WriteLine("case,id,kind,source_nodes,target_nodes,original_tf,sequential_tf,direct_tf,direct_minus_sequential_tf");
+                    foreach(var face in old.footprints)
+                    {
+                        var src=Enumerable.Range(0,originalUV.Length).Where(i=>original.Owner[i]==property && face.Distance(originalUV[i])<=1e-8).ToArray();
+                        var dst=Enumerable.Range(0,uv.Length).Where(i=>face.Distance(uv[i])<=1e-8).ToArray();
+                        foreach(int lc in original.Cases.Keys)
+                        {
+                            double x=0,y=0,z=0;
+                            foreach(int i in src){double f;original.Cases[lc].TryGetValue(i,out f);x+=f;}
+                            foreach(int i in dst)
+                            {
+                                double f,g;
+                                sequential[lc].TryGetValue(i,out f);result.Cases[lc].TryGetValue(i,out g);
+                                y+=f;z+=g;
+                            }
+                            w.WriteLine(lc+","+face.Id+","+face.Kind+","+src.Length+","+dst.Length+","+
+                                string.Join(",",new[]{x,y,z,z-y}.Select(Numbers.F)));
+                        }
+                    }
+                }
                 return map;
             }
         }

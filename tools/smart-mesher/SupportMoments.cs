@@ -51,15 +51,15 @@ namespace SmartMesher
                 return Count==0?"0,0,,,":Count+","+Numbers.F(Area)+","+Numbers.F(Mean)+","+Numbers.F(Peak)+","+PeakId;
             }
         }
-        RegionMoment[] Regions(int[] ids,double[] moments)
+        RegionMoment[] Regions(int[] ids,double[] moments,bool faces=false)
         {
-            var results=new RegionMoment[strips.Count];
-            for(int j=0;j<strips.Count;j++)
+            var results=new RegionMoment[faces?footprints.Count:strips.Count];
+            for(int j=0;j<results.Length;j++)
             {
-                double[] s=strips[j];V[] polygon=Buffer(s);
+                V[] polygon=faces?footprints[j].Corners:Buffer(strips[j]);
                 var m=results[j]=new RegionMoment();
-                double left=Math.Min(s[0],s[2])-s[4],right=Math.Max(s[0],s[2])+s[4];
-                double bottom=Math.Min(s[1],s[3])-s[4],top=Math.Max(s[1],s[3])+s[4];
+                double left=polygon.Min(v=>v.x),right=polygon.Max(v=>v.x);
+                double bottom=polygon.Min(v=>v.y),top=polygon.Max(v=>v.y);
                 for(int k=0;k<quads.Count;k++)
                 {
                     int[] q=quads[k];int common=15;
@@ -78,6 +78,12 @@ namespace SmartMesher
             return results;
         }
         const string RegionHeader="bearing,case,x1_local_m,y1_local_m,x2_local_m,y2_local_m,radius_m";
+        const string FaceHeader="id,kind,case,nominal_area_m2";
+        string FaceKey(int j,int lc)
+        {
+            var face=footprints[j];
+            return face.Id+","+face.Kind+","+lc+","+Numbers.F(Area(face.Corners));
+        }
         const string MomentHeader="cells,area_m2,mean_abs_principal,peak_abs_principal,peak_fe";
         string RegionKey(int j,int lc)
         {
@@ -85,6 +91,8 @@ namespace SmartMesher
         }
         void WriteRegions(string dir,int[] ids,double[] moments,int lc)
         {
+            if(HasFaces)File.WriteAllLines(Path.Combine(dir,"input-face-moments.csv"),new[]{FaceHeader+","+MomentHeader}
+                .Concat(Regions(ids,moments,true).Select((r,j)=>FaceKey(j,lc)+","+r.Fields())));
             if(strips.Count==0)return;
             var regions=Regions(ids,moments);
             File.WriteAllLines(Path.Combine(dir,"input-support-moments.csv"),new[]{RegionHeader+","+MomentHeader}
@@ -92,7 +100,8 @@ namespace SmartMesher
         }
         public static void CompareSupports(string[] args)
         {
-            Plan.Check(args.Length==11,"smart-mesher support-check PLAN.mesh MESH_A SOLVER_A MOMENTS_A MESH_B SOLVER_B MOMENTS_B PROPERTY CASE NEW.csv");
+            bool faces=args[0]=="face-moments";
+            Plan.Check(args.Length==11,"smart-mesher "+args[0]+" PLAN.mesh MESH_A SOLVER_A MOMENTS_A MESH_B SOLVER_B MOMENTS_B PROPERTY CASE NEW.csv");
             int prop=Numbers.I(args[8]),lc=Numbers.I(args[9]);
             Plan.Check(prop>0 && lc>0,"Use positive property and load case IDs.");
             Plan.Check(!File.Exists(args[10]) && !Directory.Exists(args[10]),"Choose a new comparison file.");
@@ -101,22 +110,23 @@ namespace SmartMesher
             for(int n=0;n<2;n++)
             {
                 int i=2+n*3;var plan=Plan.Load(args[1],"plan");int[] ids;Grid source;
-                Plan.Check(plan.Paved!=null && plan.Paved.strips.Count>0,"Use a contour plan with bearing records.");
+                Plan.Check(plan.Paved!=null && (faces?plan.Paved.HasFaces:plan.Paved.strips.Count>0),
+                    faces?"Specify at least one wall-face, column-face or pier-face.":"Use a contour plan with bearing records.");
                 mesh=Previous(plan,args[i],args[i+1],prop,out ids,out source);
-                groups[n]=mesh.Regions(ids,LoadMoments(args[i+2],ids,lc));
+                groups[n]=mesh.Regions(ids,LoadMoments(args[i+2],ids,lc),faces);
             }
-            var rows=new List<string>{RegionHeader+",a_"+MomentHeader.Replace(",",",a_")+
+            var rows=new List<string>{(faces?FaceHeader:RegionHeader)+",a_"+MomentHeader.Replace(",",",a_")+
                 ",b_"+MomentHeader.Replace(",",",b_")+",mean_change,peak_change"};
-            for(int j=0;j<mesh.strips.Count;j++)
+            for(int j=0;j<groups[0].Length;j++)
             {
                 var a=groups[0][j];var b=groups[1][j];
                 Plan.Check(Math.Abs(a.Area-b.Area)<=1e-7*Math.Max(1,a.Area),"Bearing footprint mismatch.");
-                rows.Add(mesh.RegionKey(j,lc)+","+a.Fields()+","+b.Fields()+","+
+                rows.Add((faces?mesh.FaceKey(j,lc):mesh.RegionKey(j,lc))+","+a.Fields()+","+b.Fields()+","+
                     (a.Count==0 || b.Count==0?",":Numbers.F(b.Mean-a.Mean)+","+Numbers.F(b.Peak-a.Peak)));
             }
             using(var output=new StreamWriter(new FileStream(args[10],FileMode.CreateNew,FileAccess.Write)))
                 foreach(string row in rows)output.WriteLine(row);
-            Console.WriteLine("Compared "+mesh.strips.Count+" bearing regions. Moment units follow the input tables.");
+            Console.WriteLine("Compared "+groups[0].Length+" bearing regions. Moment units follow the input tables.");
         }
     }
 }

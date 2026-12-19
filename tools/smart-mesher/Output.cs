@@ -52,6 +52,10 @@ namespace SmartMesher
                     }
                 }
                 brush.Color=Ink;
+                if(g.Input.Paved!=null && g.Input.Paved.HasFaces)
+                using(var facePen=new Pen(Color.FromArgb(21,62,132),2.1f))
+                    foreach(var poly in g.Input.Paved.FaceContours)
+                        ctx.DrawPolygon(facePen,poly.Select(p=>new PointF(x(p[0]),y(p[1]))).ToArray());
                 foreach(var guide in g.Input.Guides)
                 {
                     var b=rect(guide);
@@ -122,6 +126,7 @@ namespace SmartMesher
             {
                 Archive(g,tmp,Dialect.Lira);
                 Archive(g,tmp,Dialect.Scad);
+                if(g.Input.Paved!=null && g.Input.Paved.HasFaces)g.Input.Paved.InspectFaces(g,null,tmp,true);
                 SolvedMesh.Record(g,tmp);
                 if(g.Input.Recipe!=null) File.WriteAllText(Path.Combine(tmp,"source.mesh"),g.Input.Recipe);
                 Image(g,Path.Combine(tmp,"preview.png"));
@@ -186,6 +191,7 @@ namespace SmartMesher
                 notes.AppendLine("See [edge-inspection.csv](edge-inspection.csv) for the ranked boundary runs and selected elements on each level.");
                 notes.AppendLine("See [edge-warnings.csv](edge-warnings.csv) for each flagged boundary element in inspector order. X and Y are the mean global coordinates of its four nodes.");
                 if(g.LocalMode)notes.AppendLine("Local grading applied at "+g.Floors.Sum(f=>f.Applied)+" of "+g.Floors.Sum(f=>f.Patches.Count)+" support zones. See patches.csv for the two front cells at each free wall tip and any skipped zones.");
+                else if(g.Input.Paved!=null && g.Input.Paved.HasFaces)notes.AppendLine("Fitted physical faces and centrelines. See faces.csv, face-edges.csv and face-cells.csv. Overlapping contacts are reported separately. Face geometry creates no restraints, stiffness changes or loads.");
                 else if(g.Input.Paved!=null)notes.AppendLine("Fitted contour. Graded opening stations and boundary optimization are automatic. The step is a target. Q1 to Q4 identify local sides.");
                 else if(g.Split==0)notes.AppendLine("Enhanced support refinement = "+(g.Refine?"on":"off")+".");
                 if(g.JunctionStudy!=null)
@@ -234,7 +240,8 @@ namespace SmartMesher
             try
             {
                 if(args.Length>0 && args[0]=="adapt"){Paving.Adapt(args);return 0;}
-                if(args.Length>0 && args[0]=="support-check"){Paving.CompareSupports(args);return 0;}
+                if(args.Length>0 && args[0]=="contact-check"){Paving.ContactCheck(args);return 0;}
+                if(args.Length>0 && (args[0]=="support-check" || args[0]=="face-moments")){Paving.CompareSupports(args);return 0;}
                 if(args.Length>0 && args[0]=="converge")
                 {
                     Plan.Check((args.Length==4 || args.Length==5),"smart-mesher converge MANIFEST NEW.csv PERCENT [PROPERTY]");

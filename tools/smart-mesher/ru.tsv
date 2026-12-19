@@ -421,6 +421,22 @@ An original node lies outside the refined plate.	Исходный узел ок�
 Span before repair: {0}.	В пролёте до правки — {0}.
 Total for review after regularization: {0} to {1}.	Всего КЭ для проверки до и после улучшения — {0} и {1}.
 Mesh layout	Построение сетки
+Footprints	Сечения
+Support footprints	Контуры опор
+Blue outlines are fitted faces. Edit sizes in metres and angles in degrees. Add restraints and loads separately.	Синим показаны грани опор. Размеры в метрах, углы в градусах. Закрепления и нагрузки задаются отдельно.
+Specify a positive face ID and five geometry values.	Укажите целый положительный номер контура и пять числовых параметров.
+Use a face angle within +/-360 degrees.	Укажите угол сечения от −360 до 360 градусов.
+Face dimensions must be at least 0.005 m.	Размеры сечения должны быть не менее 0,005 м.
+Face outside coordinate limits.	Контур опоры выходит за пределы допустимых координат.
+Use unique face IDs and at most 500 faces.	Укажите уникальные номера контуров. Допускается до 500 контуров.
+Conflicting face stations. Check offsets or orientation.	Линии сетки слишком близки. Проверьте привязки и направление сечений.
+Insufficient clearance for rotated face rows. Align the frame or reduce spacing.	Мало места для поворота рядов у опоры. Поверните оси плана или уменьшите шаг.
+Unfitted face. Check the slab, openings and contact alignment. ID {0}	Не удалось совместить грани опоры №{0} с сеткой. Проверьте края плиты, проём и привязку опоры.
+Coincident nodes at solver precision.	Некоторые узлы совпали после округления координат.
+Invalid cell at solver precision.	Недопустимая форма КЭ после округления координат.
+Severe distortion in fitted mesh. Check spacing and clearance.	Сильное искажение КЭ. Проверьте шаг и свободное место между опорами.
+Too many overlapping face cells.	Превышено число пересечений опор с КЭ.
+Use Adaptive for fitted faces. Opening replacement may move face nodes.	Выберите адаптивную сетку. При перестроении проёма могут сместиться узлы на гранях опор.
 Adaptive	Адаптивная сетка
 Structured replacement would remove a restraint.	Перестроение удалило бы закреплённый узел.
 Structured cell lies outside the source mesh.	Центр нового КЭ выходит за исходную сетку.

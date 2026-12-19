@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Smart Mesher")]
 [assembly: AssemblyProduct("SCAD LIRA Structural Engineering Toolbox")]
-[assembly: AssemblyVersion("0.20.0.0")]
-[assembly: AssemblyFileVersion("0.20.0.0")]
+[assembly: AssemblyVersion("0.21.0.0")]
+[assembly: AssemblyFileVersion("0.21.0.0")]
 
 namespace SmartMesher
 {
@@ -152,9 +152,9 @@ namespace SmartMesher
         string mode="plan",file;
         static readonly string Example=ReadExample();
 
-        static string ReadExample()
+        static string ReadExample(string name="local.mesh")
         {
-            using(var r=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("local.mesh")))
+            using(var r=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(name)))
                 return r.ReadToEnd().Replace("\r","").Replace("\n",Environment.NewLine);
         }
         Label Caption(Control host,string name,int x,int y,int w,int h)
@@ -290,12 +290,12 @@ namespace SmartMesher
         {
             AutoScaleMode=AutoScaleMode.None;
             Font=new Font("Segoe UI",10);ForeColor=Output.Ink;BackColor=Color.White;
-            Text="Smart Mesher 0.20.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
+            Text="Smart Mesher 0.21.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
             ClientSize=new Size(1140,710); MinimumSize=new Size(1070,665);
             var top=new Panel{Dock=DockStyle.Top,Height=66,BackColor=Output.Ink,ForeColor=Color.White};
             var brand=Caption(top,"Smart Mesher",20,0,254,64);
             brand.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
-            var tag=Caption(top,"0.20.0",254,0,64,64);
+            var tag=Caption(top,"0.21.0",254,0,64,64);
             var adaptive=new Button{Name="AdaptiveRefinement"};
             ButtonAt(top,adaptive,"Adaptive mesh…",323,15,211,delegate{
                 using(var dlg=new AdaptiveForm())dlg.ShowDialog(this);
@@ -322,9 +322,13 @@ namespace SmartMesher
             ButtonAt(left,new Button(),"Open file…",18,16,94,Open,false);
             ButtonAt(left,new Button(),"Plan",119,16,71,delegate{local.Checked=true;UsePlan(Example,"Local grading  /  U–V");},false);
             ButtonAt(left,new Button(),"Three levels",197,16,123,delegate{UseLevels();},false);
-            source.SetBounds(18,58,306,30);source.TextAlign=ContentAlignment.MiddleLeft;source.AutoEllipsis=true;
+            ButtonAt(left,new Button{Name="FaceExample"},"Footprints",197,56,123,delegate{
+                step.Text=Ui.F("{0:0.00}",.20);
+                UsePlan(ReadExample("faces.mesh"),"Support footprints");
+            },false);
+            source.SetBounds(18,58,178,30);source.TextAlign=ContentAlignment.MiddleLeft;source.AutoEllipsis=true;
             source.ForeColor=Output.Teal;left.Controls.Add(source);
-            plan.SetBounds(18,92,302,left.Height-452);plan.Multiline=true;plan.WordWrap=true;
+            plan.SetBounds(18,98,302,left.Height-458);plan.Multiline=true;plan.WordWrap=true;
             plan.ScrollBars=ScrollBars.Vertical;plan.Font=new Font("Consolas",9.75f);
             plan.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Bottom;
             plan.MaxLength=2000000;left.Controls.Add(plan);
@@ -590,6 +594,11 @@ namespace SmartMesher
                 refine.Text=Ui.T(p.Paved!=null?"Automatic corner grading":p.Members.Stacked?"Nested subdivision of existing rows":"Extra refinement at supports");
                 if(mode=="plan" && p.Direction!=null)
                     source.Text=Ui.F("Automatic U axis   /   {0:0.###}° from X",p.Angle);
+                else if(mode=="plan" && p.Paved!=null && p.Paved.HasFaces)
+                {
+                    source.Text=Ui.T("Support footprints");
+                    hint.Text=Ui.T("Blue outlines are fitted faces. Edit sizes in metres and angles in degrees. Add restraints and loads separately.");
+                }
                 else if(mode=="plan" && p.Paved!=null)source.Text=Ui.T("Fitted contour and bearing bands");
                 else if(mode=="plan")source.Text=Ui.T(planLabel);
                 if(mode!="plan")

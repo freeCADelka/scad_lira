@@ -2,9 +2,38 @@
 
 # Smart Mesher
 
-**Experimental preview 0.20.0 · Windows x64** · Published download 0.14.0
+**Experimental preview 0.21.0 · Windows x64** · Published download 0.14.0
 
-The development build passes 447 automated checks, including strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 468 automated checks, including fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Support footprints in 0.21
+
+Select **Footprints** in the desktop app to load [a synthetic plan](faces.mesh) at 0.20 m. Blue outlines show the physical faces. Edit the plan, build the mesh and export to a new directory. The console uses the same generator.
+
+```text
+smart-mesher plan faces.mesh 0.20 result
+smart-mesher contact-check faces.mesh MESH.lira.txt SOLVER.txt PROPERTY NEW_FOLDER
+smart-mesher face-moments faces.mesh MESH_A SOLVER_A MOMENTS_A MESH_B SOLVER_B MOMENTS_B PROPERTY CASE NEW.csv
+```
+
+Use a contour and optional void or a single rectangular slab and optional opening. The local U,V frame applies to all records. Use unique positive integer IDs, metres and counterclockwise angles in degrees from U. Supply dimensions explicitly. Each wall has straight ends at its two axis endpoints. Width follows the rotated first axis of the column or pier, depth follows its perpendicular. For eccentric sections supply the actual footprint centre.
+
+```text
+wall-face   ID U1 V1 U2 V2 thickness
+column-face ID U V width depth angle
+pier-face   ID U V width depth angle
+```
+
+The generator fixes rows at both faces and the axis of each wall, and both centre axes and all faces of each rectangular column or pier. Orthogonal rectangles can intersect. A rotated insert uses a rigid central patch with decreasing rotation in the surrounding rows. Angle and side-ratio corrections operate in the transition region. The maximum target spacing can be reduced throughout the mesh to accommodate narrow sections. Hard station conflicts, inadequate clearance, a face beyond the slab or inside a void, partial cells, missing edges and severe shape defects stop fitted export. Use a frame aligned with long walls. The solver precision screen uses five decimal places. Check the actual solver input after import.
+
+The footprint records constrain geometry only. They create no physical vertical members, springs, rigid zones, restraints or loads. A bearing radius still defines a separate review region. The tool does not infer footprint dimensions from those radii or extract them from a native SPF. The existing wall and column guide syntax remains separate.
+
+* **faces.csv** reports nominal and clipped area, the number of cells crossed by a face, perimeter covered by complete mesh edges, centreline alignment and fit. The fit flag requires full coverage, zero cut cells and all specified edge chains. Each contact is evaluated independently. Do not sum overlapping contacts.
+* **face-edges.csv** lists mesh node pairs along the four sides and centre axes. **face-cells.csv** gives intersections above 10⁻¹² m². A cut leaves an uncovered fraction above 10⁻⁸ and area above 10⁻¹² m². The standalone contact check also accepts partial and missing contacts on an existing Q4 mesh. It verifies correspondence with the solver, evaluates exact export coordinates and reports solver element IDs.
+* **face-moments** compares area-weighted means and peaks of the larger absolute principal moment over the physical rectangles clipped to the slab. Units follow the moment tables. The command checks equal covered areas. Peaks include any intersecting cell above the area cutoff. Review small slivers separately. Face averages are sensitivity diagnostics and cannot establish section forces, punching resistance or convergence.
+* In **Adaptive** mode the source must already fit. Midpoint splits propagate to opposite edges and through protected contacts and borders. All existing nodes stay fixed. Propagation can refine the entire slab. The two opening replacement modes are incompatible with mandatory face edges. **input-face-moments.csv** describes the source case. Direct load projection adds **face-loads.csv** with sums for nodes on or inside each rectangle in tf. These mesh-dependent sums do not represent reactions.
+
+Scope and evidence. This experimental approach takes inspiration from the discussion of support idealization and critical sections in [Pacoste, Plos and Johansson, KTH report 144, sections 2–3](https://publications.lib.chalmers.se/records/fulltext/176734/local_176734.pdf) and the [AFGC guidance on mesh refinement tests](https://wiki.afgc.asso.fr/books/finite-element-modeling-and-computations-in-the-field-of-civil-engineering/page/c3-fe-and-meshing). Numerical cutoffs and rotation rules are software heuristics. The implementation is limited to rectangular footprints with adequate spacing and does not determine the appropriate support model or design section. Independent technical and structural review is pending.
 
 ### Adaptive mesh from solved plate moments
 
@@ -128,7 +157,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.20.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.21.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

@@ -64,6 +64,9 @@ namespace SmartMesher
         }
         bool Near(V p)
         {
+            foreach(var face in footprints)
+                if(p.x>=face.Bounds.L-1e-8 && p.x<=face.Bounds.R+1e-8 &&
+                   p.y>=face.Bounds.B-1e-8 && p.y<=face.Bounds.T+1e-8 && face.Distance(p)<1e-8)return true;
             foreach(var s in strips)
             {
                 V a=new V(s[0],s[1]),d=new V(s[2]-s[0],s[3]-s[1]);
@@ -171,7 +174,7 @@ namespace SmartMesher
         }
         void Core()
         {
-            if(outer.Length==4 && hole==null)
+            if(outer.Length==4 && hole==null && !HasFaces)
             {
                 V a=outer[0],b=outer[1],c=outer[2],d=outer[3];
                 int nx=Math.Max(1,(int)Math.Round((b-a).Len/h)),ny=Math.Max(1,(int)Math.Round((d-a).Len/h));
@@ -192,7 +195,20 @@ namespace SmartMesher
                 Plan.Check(d.Len>0 && d.x*d.y==0 && Inside(gap[i],flat) && (hole[i]-gap[i]).Len<h*.12,"Void must be near rectangular and inside the core.");
             }
             V[] all=flat.Concat(gap??new V[0]).ToArray();
-            var xs=Axis(all.Select(p=>p.x),(gap??new V[0]).Select(p=>p.x).ToArray());
+            double[] xs,ys;
+            if(HasFaces)
+            {
+                var mx=FaceAxis(all.Select(p=>p.x),true);
+                var my=FaceAxis(all.Select(p=>p.y),false);
+                double narrow=Math.Min(mx.Zip(mx.Skip(1),(a,b)=>b-a).Min(),my.Zip(my.Skip(1),(a,b)=>b-a).Min());
+                h=Math.Min(h,narrow*1.12);
+                xs=FaceRows(mx);ys=FaceRows(my);
+            }
+            else
+            {
+                xs=Axis(all.Select(p=>p.x),(gap??new V[0]).Select(p=>p.x).ToArray());
+                ys=Axis(all.Select(p=>p.y),(gap??new V[0]).Select(p=>p.y).ToArray());
+            }
             foreach(V[] cap in caps)
             {
                 double lo=Math.Min(cap[0].x,cap[1].x)-.0001,hi=Math.Max(cap[0].x,cap[1].x)+.0001;
@@ -200,13 +216,12 @@ namespace SmartMesher
                 {
                     int j=Enumerable.Range(1,xs.Length-1).Where(i=>xs[i-1]>=lo && xs[i]<=hi).OrderByDescending(i=>xs[i]-xs[i-1]).First();
                     int l=j-1,r=j;
-                    while(l>0 && xs[l-1]>=lo && !all.Any(p=>p.x==xs[l]) && r-l<8)l--;
-                    while(r<xs.Length-1 && xs[r+1]<=hi && !all.Any(p=>p.x==xs[r]) && r-l<8)r++;
+                    while(!HasFaces && l>0 && xs[l-1]>=lo && !all.Any(p=>p.x==xs[l]) && r-l<8)l--;
+                    while(!HasFaces && r<xs.Length-1 && xs[r+1]<=hi && !all.Any(p=>p.x==xs[r]) && r-l<8)r++;
                     int n=r-l+1;
                     xs=xs.Take(l).Concat(Enumerable.Range(0,n).Select(i=>xs[l]+(xs[r]-xs[l])*i/n)).Concat(xs.Skip(r)).ToArray();
                 }
             }
-            var ys=Axis(all.Select(p=>p.y),(gap??new V[0]).Select(p=>p.y).ToArray());
             Plan.Check((long)xs.Length*ys.Length<180000,"Contour station budget exceeded.");
             Func<int,int,V> point=(i,j)=>{
                 V p=new V(xs[i],ys[j]);
@@ -407,6 +422,7 @@ namespace SmartMesher
         }
         public void Build(Grid g)
         {
+            if(HasFaces){Fit(g);return;}
             Grid best=null;
             long score=long.MaxValue;
             foreach(double shift in new[]{0.0,.38,-.38,.65})

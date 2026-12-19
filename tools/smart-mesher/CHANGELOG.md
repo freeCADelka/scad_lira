@@ -1,5 +1,16 @@
 # Smart Mesher changes
 
+## 0.21.0 · Experimental preview
+
+Fit explicit wall, column and pier faces and axes, including isolated rotated
+rectangles. Preserve existing nodes through fitted refinement. Add a desktop
+example, geometry audit, fixed-footprint moment comparison and direct nodal
+load summaries. See [the guide](README.md#support-footprints-in-021) for
+units, clearance limits and the distinction between traces and restraints.
+
+Windows checks passed with `tools\smart-mesher\build.cmd test` (468)
+and `test.cmd` (39). Independent engineering verification remains pending.
+
 ## 0.20.0 · Experimental preview
 
 Add optional structured rows at a compatible opening, bearing-aware grading,

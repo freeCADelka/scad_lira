@@ -61,7 +61,10 @@ namespace SmartMesher
         }
         public static Plan Parse(string text,bool automatic=false)
         {
-            if(automatic && !text.Split('\n').Any(s=>s.TrimStart().StartsWith("contour ",StringComparison.OrdinalIgnoreCase)))return Axes.Choose(text);
+            if(automatic && !text.Split('\n').Any(s=>{
+                var key=s.Split('#')[0].Split((char[])null,StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                return key!=null && (key.Equals("contour",StringComparison.OrdinalIgnoreCase) || key.EndsWith("-face",StringComparison.OrdinalIgnoreCase));
+            }))return Axes.Choose(text);
             var p=new Plan {Recipe=text,Original=new Model{Title="Smart Mesher",Scheme=5}};
             bool frame=false;
             double[] polygon=null;
@@ -75,6 +78,11 @@ namespace SmartMesher
                 {
                     string kind=row[0].ToLowerInvariant();
                     var a=row.Skip(1).Select(Numbers.D).ToArray();
+                    if(kind=="wall-face" || kind=="column-face" || kind=="pier-face")
+                    {
+                        if(p.Paved==null)p.Paved=new Paving();
+                        p.Paved.AddFace(kind,a);continue;
+                    }
                     if(kind=="contour" || kind=="void" || kind=="bearing")
                     {
                         if(p.Paved==null)p.Paved=new Paving();
@@ -124,6 +132,12 @@ namespace SmartMesher
             if(p.Paved!=null)
             {
                 Check(polygon==null,"Use contour without polygon.");
+                if(p.Paved.HasFaces && p.Tiles.Count==1 && p.Openings.Count<=1)
+                {
+                    foreach(var b in p.Tiles.Concat(p.Openings))
+                        p.Paved.Add(b==p.Tiles[0]?"contour":"void",new[]{b.L,b.B,b.R,b.B,b.R,b.T,b.L,b.T});
+                    p.Tiles.Clear();p.Openings.Clear();
+                }
                 p.Paved.Check(p);return p;
             }
             if(polygon!=null)Polygon.Attach(p,polygon);

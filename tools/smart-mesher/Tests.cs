@@ -107,6 +107,73 @@ namespace SmartMesher
             Ui.Russian=false;
         }
 
+        static void FootprintChecks(string root)
+        {
+            string block="plate 1000 .2 .3\ncontour 0 0 8 0 8 8 0 8\n";
+            var plan=Plan.Load("faces.mesh","plan",true);
+            var g=Grid.Build(plan,.2);
+            Test(Near(g.Area,136) && g.Result.Supports.Count==0 && g.Result.Loads.Count==0 &&
+                g.Cells.All(c=>!c.Review && c.Scaled>0) && g.Result.Elements.All(e=>e.Type==44),
+                "Structured contact example with crossing walls, opening and rotated pier");
+            string dir=Path.Combine(root,"faces");
+            Output.Export(g,dir);
+            var report=File.ReadAllLines(Path.Combine(dir,"faces.csv")).Skip(1).Select(s=>s.Split(',')).ToArray();
+            double[] expected={2,2.8,1.6,.16,.48,.16};
+            Test(report.Length==6 && report.Select((r,i)=>Near(Numbers.D(r[3]),expected[i]) &&
+                Near(Numbers.D(r[7]),Numbers.D(r[8])) && r[9]=="1" && r[10]=="1" && r[5]=="0").All(x=>x),
+                "Independent area, face perimeter and both centre axes");
+            var before=File.ReadAllLines(Path.Combine(dir,"face-edges.csv")).Skip(1).Select(s=>s.Split(',')).ToArray();
+            Test(before.Where(r=>r[0]=="5" && r[1]=="side1").All(r=>Near(Math.Abs((Numbers.D(r[7])-Numbers.D(r[5]))/
+                (Numbers.D(r[6])-Numbers.D(r[4]))),Math.Tan(25*Math.PI/180))) &&
+                before.Any(r=>r[0]=="5" && r[1]=="side1"),"Pier angle measured independently of rotated world frame");
+            Test(g.Result.Nodes.Any(a=>a.Zip(plan.World(10,5),(x,y)=>Near(x,y)).All(x=>x)),
+                "Preserve exact centre node on pier");
+            var tilted=Grid.Build(Plan.Parse(block+"column-face 15 4 4 .4 .8 -30"),.2);
+            Test(tilted.Cells.Any(c=>c.Support) && Near(tilted.Area,64),"Independently rotated column");
+            var wall=Grid.Build(Plan.Parse(block+"wall-face 18 3 3.9 5 4.1 .4"),.2);
+            Test(wall.Cells.Any(c=>c.Support) && Near(wall.Area,64),"Oblique wall with straight end caps");
+            var slab=Grid.Build(Plan.Parse(Base+"opening 2 1 3 2\ncolumn-face 9 1 1 .4 .4 0",true),.2);
+            Test(Near(slab.Area,11) && slab.Cells.Any(c=>c.Support),"Rectangular plan and opening with face constraints");
+            Reject(()=>Plan.Parse(block+"wall-face 1 1 1 1 1 .3"),"Face dimensions");
+            Reject(()=>Plan.Parse(block+"column-face 1 1 1 1 1 0\npier-face 1 3 3 1 1 0"),"unique face");
+            Reject(()=>Plan.Parse(block+"column-face 1 2 2 .3 .4 NaN"),"numeric");
+            Reject(()=>Plan.Parse(block+"column-face 1 2 2 .3 .4 400"),"face angle");
+            Reject(()=>Grid.Build(Plan.Parse(block+"pier-face 1 .2 .2 1 .4 35"),.2),"clearance");
+            Reject(()=>Grid.Build(Plan.Parse(block+"void 2 2 4 2 4 4 2 4\ncolumn-face 1 2 2 .4 .4 0"),.2),"Unfitted face");
+            Reject(()=>Grid.Build(Plan.Parse(block+"column-face 1 0 4 .4 .4 0"),.2),"Unfitted face");
+            Reject(()=>Grid.Build(Plan.Parse(block+"column-face 1 1 1 .4 .4 0\ncolumn-face 2 1.0001 3 .4 .4 0"),.2),"Conflicting face");
+            var bare=Grid.Build(Plan.Parse(block),.5);
+            string raw=Path.Combine(root,"bare"),trace=Path.Combine(root,"trace.mesh"),audit=Path.Combine(root,"contact-audit");
+            Output.Export(bare,raw);
+            File.WriteAllText(trace,block+"pier-face 24 4 4 1.2 .4 25\ncolumn-face 25 0 2 .4 .4 0");
+            string q4=Path.Combine(raw,"mesh.lira.txt");
+            string[] cmd={"contact-check",trace,q4,q4,"1",audit};
+            Paving.ContactCheck(cmd);
+            var aRows=File.ReadAllLines(Path.Combine(audit,"faces.csv")).Skip(1).Select(r=>r.Split(',')).ToArray();
+            Test(Near(Numbers.D(aRows[0][3]),.48) && int.Parse(aRows[0][5])>0 && aRows[0][10]=="0" &&
+                Near(Numbers.D(aRows[1][3]),.08) && aRows[1][10]=="0","Clip rotated and edge footprints on an independent grid");
+            Reject(()=>Paving.ContactCheck(cmd),"new output");
+            string mesh=Path.Combine(dir,"mesh.lira.txt"),source=Path.Combine(dir,"source.mesh");
+            string values=Path.Combine(root,"face-results.csv"),dst=Path.Combine(root,"nested-faces");
+            File.WriteAllLines(values,new[]{"case,element,type,section_count,Mx,My,Mxy"}.Concat(
+                g.Cells.Select(e=>"1,"+e.Id+",44,1,"+(e.Id==100?"50":"3")+",4,0")));
+            string[] args={"adapt",source,mesh,mesh,values,"1","1","2",dst};
+            var job=Paving.Adapt(args);
+            Test(job.Quads>g.Cells.Count && File.ReadLines(Path.Combine(dst,"faces.csv")).Skip(1).All(r=>r.EndsWith(",1,1")) &&
+                File.ReadLines(Path.Combine(dst,"input-face-moments.csv")).Count()==7,"Moment refinement retains fitted rows");
+            string compare=Path.Combine(root,"matched-faces.csv");
+            Paving.CompareSupports(new[]{"face-moments",source,mesh,mesh,values,mesh,mesh,values,"1","1",compare});
+            Test(File.ReadLines(compare).Skip(1).All(r=>r.EndsWith(",0,0")) &&
+                File.ReadLines(compare).Skip(1).Any(r=>Near(Numbers.D(r.Split(',')[6]),4)),"Integrate principal moments over fixed faces");
+            string example="transfer-example",fitted=Path.Combine(root,"direct-faces.mesh"),direct=Path.Combine(root,"direct-faces");
+            File.WriteAllText(fitted,File.ReadAllText(Path.Combine(example,"source.mesh"))+"\ncolumn-face 10 3 3 1 1 0");
+            var loaded=Paving.Adapt(new[]{"adapt",fitted,Path.Combine(example,"mesh.lira.txt"),Path.Combine(example,"solver.txt"),
+                Path.Combine(example,"moments.csv"),"1","1","2",direct,"--transfer","--original",Path.Combine(example,"original.txt")});
+            Test(loaded.Direct && File.Exists(Path.Combine(direct,"loaded.lira.txt")) &&
+                File.ReadLines(Path.Combine(direct,"face-loads.csv")).Skip(1).First()=="1,10,column,1,25,169,9,169,160",
+                "Project original forces, springs and restraints through nested face rows");
+        }
+
         static void RegularizationChecks(string root)
         {
             foreach(int n in new[]{12,18})
@@ -1336,6 +1403,7 @@ namespace SmartMesher
             try
             {
                 AdaptiveChecks(root);
+                FootprintChecks(root);
                 var wing=Plan.Load("wings.mesh","plan");
                 var paved=Grid.Build(wing,.3);
                 Test(Near(paved.Area,142.002) && paved.Cells.All(tile=>tile.Area>0 && tile.Scaled>0) &&
@@ -1469,6 +1537,9 @@ namespace SmartMesher
                     box.SelectedIndex=0;
                     Test(viewport.AssemblyMode,"Return to all levels");
                     var buttons=form.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<Button>()).ToArray();
+                    buttons.Single(btn=>btn.Name=="FaceExample").PerformClick();
+                    Test(form.Current!=null && form.Current.Input.Paved.HasFaces && Near(form.Current.Area,136),"Desktop footprint example");
+                    form.UseLevels();
                     buttons.Single(btn=>btn.Text=="Plan").PerformClick();
                     Test(form.Current!=null && Near(form.Current.Area,210.6) && form.Current.Applied==2 && !box.Visible,"Switch to the editable polygon example");
                     var inspect=buttons.Single(btn=>btn.Name=="InspectEdges");

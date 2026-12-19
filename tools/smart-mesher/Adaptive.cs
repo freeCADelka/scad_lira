@@ -37,11 +37,11 @@ namespace SmartMesher
         }
         // Project angle violations onto feasible corner positions. Keep the
         // physical perimeter and the untouched part of the source mesh fixed.
-        void Settle(V[] p,bool[] locked)
+        void Settle(V[] p,bool[] locked,double angleLimit=Math.PI/6,double ratioLimit=2.35,int passes=360,HashSet<int[]> contacts=null)
         {
             var cells=quads.Where(q=>q.Any(i=>!locked[i])).ToArray();
             const double tolerance=1e-6;
-            for(int pass=0;pass<360;pass++)
+            for(int pass=0;pass<passes;pass++)
             {
                 double worst=0;
                 foreach(var q in cells)
@@ -50,7 +50,8 @@ namespace SmartMesher
                     int i=q[k],a=q[(k+1)%4],b=q[(k+3)%4];
                     V u=p[a]-p[i],v=p[b]-p[i];
                     double angle=Math.Atan2(Cross(u,v),Dot(u,v));
-                    double delta=Math.Min(2*Math.PI/3,Math.Max(Math.PI/3,angle))-angle;
+                    double delta=contacts==null?Math.Min(2*Math.PI/3,Math.Max(Math.PI/3,angle))-angle:
+                        Math.Min(Math.PI/2+angleLimit,Math.Max(Math.PI/2-angleLimit,angle))-angle;
                     if(Math.Abs(delta)<tolerance)continue;
                     V da=u.Normal*(-1/Dot(u,u)),db=v.Normal*(1/Dot(v,v)),di=(da+db)*(-1);
                     double sum=(locked[a]?0:Dot(da,da))+(locked[b]?0:Dot(db,db))+(locked[i]?0:Dot(di,di));
@@ -68,10 +69,11 @@ namespace SmartMesher
                         double len=(p[q[j]]-p[q[(j+1)%4]]).Len;
                         if(len<lo){lo=len;s=j;}if(len>hi){hi=len;t=j;}
                     }
-                    if(hi<=lo*2.35)continue;
+                    double ratio=contacts!=null && contacts.Contains(q)?1.58:ratioLimit;
+                    if(hi<=lo*ratio)continue;
                     int a=q[s],b=q[(s+1)%4],c=q[t],d=q[(t+1)%4];
                     V u=(p[b]-p[a])*(1/lo),v=(p[d]-p[c])*(1/hi);
-                    double move=(hi-2.35*lo)*.09;
+                    double move=(hi-ratio*lo)*.09;
                     if(!locked[a])p[a]-=u*move;
                     if(!locked[b])p[b]+=u*move;
                     if(!locked[c])p[c]+=v*move;
@@ -230,6 +232,7 @@ namespace SmartMesher
             Plan.Check(p.Paved!=null && prop>0 && lc>0 && rings>=2 && rings<=12,"Use a contour plan, positive IDs and 2 to 12 rings.");
             Plan.Check(!Directory.Exists(args[8]) && !File.Exists(args[8]),"Choose a new output directory.");
             Grid source;Paving old=Previous(p,args[2],args[3],prop,out ids,out source);
+            Plan.Check(!structured || !old.HasFaces,"Use Adaptive for fitted faces. Opening replacement may move face nodes.");
             Transfer transfer=args.Length>=10?new Transfer(old,prop,args[2],args[3],lc):null;
             if(args.Length==12)transfer.UseOriginal(args[11],p);
             var moments=LoadMoments(args[4],ids,lc);
@@ -252,6 +255,17 @@ namespace SmartMesher
                     next.Add(q[(j+1)%4]);next.Add(q[(j+3)%4]);
                 }
                 patch=next;if(layer<rings)continue;
+                if(old.HasFaces)
+                {
+                    choice=old.RefineFaces(source,patch,h);
+                    if(transfer!=null)transfer.Pin(choice);
+                    best=new Grid(p,h,true,new Model());
+                    choice.Finish(best,choice.finished);
+                    winner=choice.Evaluate(best,layer,0,true);
+                    Plan.Check(winner.Severity.Sum()==0,"Severe distortion in fitted mesh. Check spacing and clearance.");
+                    options.Add(winner);
+                    break;
+                }
                 foreach(int side in new[]{1,-1})
                 {
                     var active=colours.Select((c,i)=>c==side && patch.Contains(i)).ToArray();
@@ -287,7 +301,7 @@ namespace SmartMesher
             var changes=choice.RepairSpans(ref best,ref winner);
             var prior=winner;
             var priorPoints=choice.finished;
-            var detail=choice.Regularize(ref best,ref winner);
+            var detail=old.HasFaces?new List<string>{"operation,old_elements,new_elements"}:choice.Regularize(ref best,ref winner);
             options[options.IndexOf(before)]=winner;
             var regular=winner;
             var regularPoints=choice.finished;
@@ -298,6 +312,7 @@ namespace SmartMesher
                 options.Add(winner);
             }
             var audit=winner.Rows;
+            if(old.HasFaces)best.Result.Notes.Add("Fitted contact rows refined without relocating any original node. Opposite-edge splits can propagate across the whole plate.");
             int warnings=winner.RoundedFlags[0]+winner.RoundedFlags[1];
             var summary=new AdaptiveSummary{Transferred=transfer!=null,Direct=args.Length==12,Layouts=options.Count,Quads=best.Cells.Count,Rim=winner.RoundedFlags[0],
                 Bearing=winner.RoundedFlags[1],Span=winner.RoundedFlags[2],BeforeSpan=before.RoundedFlags[2],Review=winner.Review[0]+winner.Review[1],
@@ -311,6 +326,7 @@ namespace SmartMesher
             best.Result.Notes.Add("Span repair: "+before.Severity[2]+" to "+winner.Severity[2]+" severe cells, "+(changes.Count-1)+" moved nodes. See span-moves.csv.");
             if(transfer!=null)best.Result.Notes.Add("The geometry report covers mesh.lira.txt only. See loaded.lira.txt and transfer-balance.csv for the complete transferred model.");
             if(args.Length==12)best.Result.Notes.Add("Direct force projection from the original model. See support-loads.csv for "+transfer.SupportCount+" bearing regions.");
+            if(args.Length==12 && old.HasFaces)best.Result.Notes.Add("See face-loads.csv for nodal sums including edges. These are mesh-dependent and may overlap. Do not treat them as reactions.");
             Output.Export(best,args[8],delegate(string dir){
             old.WriteRegions(dir,ids,moments,lc);
             if(structured)File.WriteAllLines(Path.Combine(dir,"transitions.csv"),choice.Inspect(p).Rows);
