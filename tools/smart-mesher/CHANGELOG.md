@@ -1,5 +1,16 @@
 # Smart Mesher changes
 
+## 0.20.0 · Experimental preview
+
+Add optional structured rows at a compatible opening, bearing-aware grading,
+a finer comparison layout and an interior transition register. Preserve
+matched restraints through remeshing. Bound the number of stiffness IDs for
+large spring fields and report any grouping. Both layouts are available in
+the English and Russian desktop interface and the console.
+
+The Windows runs passed 447 checks with `tools\smart-mesher\build.cmd test`
+and 39 with `test.cmd`. Independent engineering validation remains pending.
+
 ## 0.19.0 · Experimental preview
 
 Rebuild supported straight boundary transitions with conforming quadrilaterals.

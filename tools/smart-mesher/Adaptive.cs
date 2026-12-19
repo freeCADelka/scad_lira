@@ -219,9 +219,12 @@ namespace SmartMesher
         }
         public static AdaptiveSummary Adapt(string[] args)
         {
+            bool dense=args.LastOrDefault()=="--structured-fine";
+            bool structured=dense || args.LastOrDefault()=="--structured";
+            if(structured)args=args.Take(args.Length-1).ToArray();
             Plan.Check(args.Length==9 || (args.Length==10 && args[9]=="--transfer") ||
                 (args.Length==12 && args[9]=="--transfer" && args[10]=="--original"),
-                "smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]]");
+                "smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]] [--structured|--structured-fine]");
             var p=Plan.Load(args[1],"plan");int[] ids;
             int prop=int.Parse(args[5]),lc=int.Parse(args[6]),rings=int.Parse(args[7]);
             Plan.Check(p.Paved!=null && prop>0 && lc>0 && rings>=2 && rings<=12,"Use a contour plan, positive IDs and 2 to 12 rings.");
@@ -286,12 +289,21 @@ namespace SmartMesher
             var priorPoints=choice.finished;
             var detail=choice.Regularize(ref best,ref winner);
             options[options.IndexOf(before)]=winner;
+            var regular=winner;
+            var regularPoints=choice.finished;
+            if(structured)
+            {
+                prior=regular;
+                choice=Structured(choice,old,p,Array.IndexOf(score,peak),dense,ref best,ref winner);
+                options.Add(winner);
+            }
             var audit=winner.Rows;
             int warnings=winner.RoundedFlags[0]+winner.RoundedFlags[1];
             var summary=new AdaptiveSummary{Transferred=transfer!=null,Direct=args.Length==12,Layouts=options.Count,Quads=best.Cells.Count,Rim=winner.RoundedFlags[0],
                 Bearing=winner.RoundedFlags[1],Span=winner.RoundedFlags[2],BeforeSpan=before.RoundedFlags[2],Review=winner.Review[0]+winner.Review[1],
                 PriorReview=prior.Review.Sum(),TotalReview=winner.Review.Sum()};
             best.Result.Notes.Add("Compared "+options.Count+" adaptive layouts. Selected "+winner.Layer+" rings, extended = "+winner.Extended+", precision adjustments = "+winner.Corrections+". See adaptive-options.csv.");
+            if(structured)best.Result.Notes.Add("Structured opening block. Source IDs refer to the cell containing the new centre. See structured.csv. All earlier repair logs refer to the intermediate mesh.");
             best.Result.Notes.Add("Result-driven refinement. Step is a local estimate. See adaptive.csv for source IDs and rounded-review.csv for five-decimal coordinates.");
             best.Result.Notes.Add("Severe perimeter or bearing flags after rounding: "+warnings+". Check actual solver input before accepting another pass.");
             best.Result.Notes.Add("Severe span flags after rounding: "+summary.Span+". Edge or bearing cells for review at either precision: "+summary.Review+".");
@@ -301,6 +313,10 @@ namespace SmartMesher
             if(args.Length==12)best.Result.Notes.Add("Direct force projection from the original model. See support-loads.csv for "+transfer.SupportCount+" bearing regions.");
             Output.Export(best,args[8],delegate(string dir){
             old.WriteRegions(dir,ids,moments,lc);
+            if(structured)File.WriteAllLines(Path.Combine(dir,"transitions.csv"),choice.Inspect(p).Rows);
+            if(structured)File.WriteAllLines(Path.Combine(dir,"structured.csv"),new[]{"stage,quads,rim,support_excluding_rim,span",
+                "regular,"+regular.Count+","+string.Join(",",regular.Review),
+                (dense?"fine":"standard")+","+winner.Count+","+string.Join(",",winner.Review)});
             File.WriteAllLines(Path.Combine(dir,"span-moves.csv"),changes);
             File.WriteAllLines(Path.Combine(dir,"regularization.csv"),detail);
             File.WriteAllLines(Path.Combine(dir,"review-counts.csv"),new[]{"zone,before,after"}.Concat(
@@ -308,10 +324,10 @@ namespace SmartMesher
             using(var output=new StreamWriter(Path.Combine(dir,"regularized-nodes.csv")))
             {
                 output.WriteLine("node,x_before_m,y_before_m,x_after_m,y_after_m");
-                for(int i=0;i<choice.finished.Length;i++)
+                for(int i=0;i<regularPoints.Length;i++)
                 {
-                    if(i<priorPoints.Length && (choice.finished[i]-priorPoints[i]).Len==0)continue;
-                    V a=i<priorPoints.Length?World(p,priorPoints[i]):new V(),b=World(p,choice.finished[i]);
+                    if(i<priorPoints.Length && (regularPoints[i]-priorPoints[i]).Len==0)continue;
+                    V a=i<priorPoints.Length?World(p,priorPoints[i]):new V(),b=World(p,regularPoints[i]);
                     output.WriteLine((i+1)+","+(i<priorPoints.Length?Numbers.F(a.x)+","+Numbers.F(a.y):",")+","+Numbers.F(b.x)+","+Numbers.F(b.y));
                 }
             }

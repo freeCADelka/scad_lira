@@ -8,6 +8,41 @@ using ScadLira;
 
 namespace SmartMesher
 {
+    internal sealed partial class Paving
+    {
+        internal static void StructuredChecks(Action<bool,string> check,Action<Action,string> reject)
+        {
+            var field=new SortedDictionary<int,double>{{0,1},{1,1.0000001}};
+            check(Transfer.GroupSprings(field,2,1)==0 && field[1]!=1,"Small spring field stays exact");
+            for(int i=2;i<32768;i++)field.Add(i,1+i*1e-10);
+            field.Add(32768,1.0000002);
+            double sum=field.Values.Sum(),err=Transfer.GroupSprings(field,32768,2);
+            check(err>0 && err<1e-5 && field[32768]==1.0000002 && Math.Abs(field.Values.Sum()-sum)<1e-6,
+                "Conserve large spring field and skip secondary plate");
+            for(int i=0;i<32768;i++)field[i]=i+1;
+            reject(()=>Transfer.GroupSprings(field,32768,2),"Too many stiffness IDs");
+            check(!Transfer.MatchesExport(0,1e-18) && !Transfer.MatchesExport(1.00001,1),"Detect lost or changed values");
+            var plan=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 20 0 20 18 0 18\nvoid 8 7 15 7 15 11 8 11\nbearing 8 2 8 16 .3\nbearing 6 6 6 6 .5");
+            var mesh=plan.Paved;
+            for(double x=0;x<20;x+=.5)for(double y=0;y<18;y+=.5)
+                if(x<8 || x>=15 || y<7 || y>=11)mesh.Quad(new V(x,y),new V(x+.5,y),new V(x+.5,y+.5),new V(x,y+.5));
+            mesh.finished=mesh.nodes.ToArray();
+            var collar=new Collar(mesh,new V(8,7));
+            var core=collar.Find();
+            check(core!=null && core.quads.Count==1328,"Match rectangular seam and preserve opening");
+            foreach(bool fine in new[]{false,true})
+            {
+                var job=collar.Ribbons(core,fine);
+                var grid=new Grid(plan,1,true,new Model());
+                collar.Grade(job,plan);
+                job.Finish(grid,job.finished);
+                check(Math.Abs(grid.Area-332)<1e-7 && job.Inspect(plan).Rows.Count==1 &&
+                    (fine?job.quads.Count==1328*9:job.quads.Count>1328*4 && job.quads.Count<1328*9),
+                    "Conforming graded strips and no interior transitions, fine="+fine);
+            }
+        }
+    }
+
     internal static class Tests
     {
         const string Base="plate 3000000 0.2 0.3\nslab 0 0 4 3\n";
@@ -57,6 +92,19 @@ namespace SmartMesher
             TransferChecks(root);
             SpanChecks(root);
             RegularizationChecks(root);
+            Paving.StructuredChecks(Test,Reject);
+            Reject(()=>Paving.Adapt(args.Take(8).Concat(new[]{Path.Combine(root,"no-opening"),"--structured"}).ToArray()),"four-corner opening");
+            foreach(bool russian in new[]{false,true})
+            {
+                Ui.Russian=russian;
+                using(var form=new AdaptiveForm())
+                {
+                    var modes=form.Controls.OfType<ComboBox>().Single();
+                    Test(modes.SelectedIndex==0 && modes.Items.Count==3 &&
+                        modes.Items[2].ToString().Contains(russian?"сгущение":"fine check"),"Structured choices and default "+russian);
+                }
+            }
+            Ui.Russian=false;
         }
 
         static void RegularizationChecks(string root)

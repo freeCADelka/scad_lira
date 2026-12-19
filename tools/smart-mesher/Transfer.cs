@@ -280,6 +280,59 @@ namespace SmartMesher
                 }
                 throw new InvalidDataException("A loaded node is outside the refined mesh.");
             }
+            static Index CellIndex(Paving mesh,V[] uv)
+            {
+                var boxes=mesh.quads.Select(q=>new Box(q.Min(i=>uv[i].x),q.Min(i=>uv[i].y),
+                    q.Max(i=>uv[i].x),q.Max(i=>uv[i].y))).ToArray();
+                return new Index(Enumerable.Range(0,boxes.Length).ToArray(),boxes);
+            }
+            // Legacy .NET can round the "R" decimal a few ULPs away.
+            // Require exactly the expected parse and a tight relative bound.
+            internal static bool MatchesExport(double actual,double expected)
+            {
+                return actual==expected || (Math.Abs(actual-expected)<=2e-15*Math.Abs(expected) &&
+                    actual==Numbers.D(Numbers.F(expected)));
+            }
+            public static List<int> SourceCells(Paving source,Paving target)
+            {
+                V[] uv=source.nodes.ToArray();
+                var tree=CellIndex(source,uv);
+                var options=new List<int>();var parents=new List<int>();
+                foreach(int[] q in target.quads)
+                {
+                    V center=new V();
+                    foreach(int i in q)center+=target.finished[i]*.25;
+                    options.Clear();tree.Search(center,options);
+                    int k=options.FindIndex(j=>ShapeAt(uv,source.quads[j],center)!=null);
+                    Plan.Check(k>=0,"Structured cell lies outside the source mesh.");
+                    parents.Add(options[k]);
+                }
+                return parents;
+            }
+            // Some LIRA 2024 imports wrap stiffness IDs above signed Int16.
+            // Keep each six-significant-digit class and its exact sum to
+            // floating-point precision. Only regroup the newly sampled field.
+            internal static double GroupSprings(SortedDictionary<int,double> field,int nodes,int materials)
+            {
+                if(field.Values.Distinct().Count()+materials<=short.MaxValue)return 0;
+                var culture=System.Globalization.CultureInfo.InvariantCulture;
+                var groups=field.Where(k=>k.Key<nodes).GroupBy(k=>k.Value.ToString("G6",culture)).ToArray();
+                double error=0;
+                foreach(var group in groups)
+                {
+                    if(group.Select(r=>r.Value).Distinct().Take(2).Count()<2)continue;
+                    double mean=group.Average(k=>k.Value);
+                    Plan.Check(mean>0 && mean.ToString("G6",culture)==group.Key,"Spring precision class changed.");
+                    foreach(var kv in group)
+                    {
+                        error=Math.Max(error,Math.Abs(mean-kv.Value)/kv.Value);
+                        field[kv.Key]=mean;
+                    }
+                }
+                Plan.Check(error<=1e-5 && field.Values.Distinct().Count()+materials<=short.MaxValue,
+                    "Too many stiffness IDs for LIRA 2024. Use a smaller mesh.");
+                return error;
+            }
             public void Export(string dir,Paving job,Grid grid)
             {
                 var result=new Deck{Header=Regex.Replace(input.Header,@"(/\s*1\s*;)[^/]*","$1 SmartMesher_Adapted")};
@@ -299,6 +352,8 @@ namespace SmartMesher
                     for(int j=0;j<p.Length;j++)result.Springs.Add(j,area[j]*stiffness);
                 }
                 var map=new Share[local.Length][];
+                var tree=job.structured?CellIndex(job,uv):null;
+                var candidates=new List<int>();
                 var log=new List<string>{"source_node,target_node,weight,restraint_dofs"};
                 for(int i=0;i<local.Length;i++)
                 {
@@ -308,7 +363,12 @@ namespace SmartMesher
                         result.Points.Add(input.Points[i]);map[i]=new[]{new Share(next,1)};
                         if(input.Springs.ContainsKey(i))result.Springs.Add(next,input.Springs[i]);
                     }
-                    else map[i]=Locate(local[i],job,uv,children);
+                    else if(job.structured && input.Fixed.ContainsKey(i))
+                    {
+                        int pin=job.restrained.Single(id=>(uv[id]-old.nodes[local[i]]).Len<1e-10);
+                        map[i]=new[]{new Share(pin,1)};
+                    }
+                    else map[i]=job.structured?Project(old.nodes[local[i]],tree,job,uv,candidates):Locate(local[i],job,uv,children);
                     string dofs;
                     if(input.Fixed.TryGetValue(i,out dofs))
                     {
@@ -329,11 +389,14 @@ namespace SmartMesher
                     foreach(var part in map[load.Key])result.Add(lc.Key,part.Id,load.Value*part.Factor);
                 var direct=original==null?null:Direct(dir,job,uv,result);
                 string file=Path.Combine(dir,"loaded.lira.txt");
+                double springError=GroupSprings(result.Springs,uv.Length,result.Materials.Count);
                 result.Write(file);
                 Deck check=Deck.Read(file);
                 Plan.Check(check.Header==result.Header && check.Materials.SequenceEqual(input.Materials)
-                    && check.Fixed.SequenceEqual(result.Fixed) && check.Springs.SequenceEqual(result.Springs)
-                    && check.Points.Count==result.Points.Count && check.Points.Select((v,i)=>v.SequenceEqual(result.Points[i])).All(b=>b)
+                    && check.Fixed.SequenceEqual(result.Fixed) && check.Springs.Keys.SequenceEqual(result.Springs.Keys)
+                    && check.Springs.All(kv=>MatchesExport(kv.Value,result.Springs[kv.Key]))
+                    && check.Points.Count==result.Points.Count && check.Points.Select((v,i)=>v.Length==3 &&
+                        v.Select((x,j)=>MatchesExport(x,result.Points[i][j])).All(ok=>ok)).All(b=>b)
                     && check.Plates.Count==result.Plates.Count && check.Plates.Select((v,i)=>v.SequenceEqual(result.Plates[i])).All(b=>b)
                     && check.Cases.Keys.SequenceEqual(input.Cases.Keys),
                     "Transferred model readback mismatch.");
@@ -366,6 +429,9 @@ namespace SmartMesher
                     }
                 }
                 Audit(dir,check);
+                if(springError>0)File.AppendAllLines(Path.Combine(dir,"transfer.txt"),new[]{
+                    "LIRA 2024 spring grouping at six significant digits. Maximum relative change: "+Numbers.F(springError),
+                    "Total stiffness IDs: "+(result.Materials.Count+result.Springs.Values.Distinct().Count())});
             }
             double[] Source(int i){return local[i]<0?input.Points[i]:exact[local[i]];}
             static double[] Totals(Deck deck,int prop,IEnumerable<KeyValuePair<int,double>> entries,Func<int,double[]> point)

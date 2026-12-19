@@ -2,16 +2,16 @@
 
 # Smart Mesher
 
-**Experimental preview 0.19.0 · Windows x64** · Published download 0.14.0
+**Experimental preview 0.20.0 · Windows x64** · Published download 0.14.0
 
-The development build passes 437 automated checks, including strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 447 automated checks, including strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
 
 ### Adaptive mesh from solved plate moments
 
 Choose **Adaptive mesh…** in the desktop app. Supply the original contour plan, its previous mesh.lira.txt export, the actual LIRA solver input and a matching plate moment CSV. Select the property, load case and buffer width (2 to 12 rows). Choose a new output folder.
 
 ```text
-smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]]
+smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]] [--structured|--structured-fine]
 smart-mesher converge steps.txt trend.csv 5 1
 ```
 
@@ -22,6 +22,18 @@ The adaptive mode accepts a single contour plan and the corresponding Q4 plate r
 The indicator adds 0.65 times the largest absolute jump across an edge to the larger absolute principal moment. Cells at 90% or more of the maximum seed the patch. These are selection heuristics. The program evaluates two vertex colours at two buffer widths, then prioritizes boundary and bearing quality. The new geometry has shared edge midpoints and all-quad transitions. Geometry-only export remains the default. Reapply and verify loads, restraints and springs unless you explicitly request transfer.
 
 Inspect adaptive.csv for source IDs, adaptive-inputs.txt for input hashes and rounded-review.csv for severe shape flags on coordinates rounded to five decimal places. Compare with the real solver input. Further refinement can increase a point peak at a sharp corner even while fixed-area averages stabilize.
+
+#### Structured rows in 0.20
+
+Select **Structured opening and bearing zones** under **Mesh layout**, or append `--structured` as the last argument. Standard adaptive refinement remains the default. Start from the same solved input for a second run with `--structured-fine`. Export to separate folders and repeat the solver and fixed-region checks for each model.
+
+This experimental mode targets one approximately rectangular opening aligned with the local plan axes. The solver indicator selects the nearer short end. A compatible five-run seam must exist in the regularized mesh. The replacement uses continuous quadrilateral rows around both corners of that end. Splits propagate across opposite edges to avoid new hanging nodes. The regular layout divides edges in two, with three divisions along strips through the two corners. The fine check uses three divisions throughout. The selected plate is limited to 120,000 cells. Incompatible seams, lost restraints and failed shape checks stop the export.
+
+The grading pass concentrates rows towards the two corners. It allows sliding along straight boundaries, holds corners and transferred restraints, and favors smaller aspect ratios at edges and inside bearing radii. Enter walls as segments and point bearings as zero-length segments with a positive radius in metres. These are review zones. This mode does not infer a column footprint or enforce wall axes as mesh lines. Transitions can remain near supports, especially at changes in wing direction.
+
+Inspect `transitions.csv` for interior nodes incident to other than four quads, local and world XY in metres, and one-based bearing IDs in plan order. Nodes on boundaries are excluded. The candidate must avoid increases in the number of such nodes at walls, point bearings and their union. It also must pass both precision checks, reduce total shape warnings and avoid increases at the rim and bearings. See `structured.csv` for before and after counts. Earlier span and regularization logs describe the intermediate mesh. Final node and cell numbers change. In `adaptive.csv` the source element contains the new cell centre. Loads are projected using physical coordinates and shape functions.
+
+For LIRA 2024 compatibility, if the model would exceed 32,767 stiffness IDs, the exporter groups only new foundation springs with the same six-significant-digit representation. Each group uses its arithmetic mean to conserve total stiffness up to floating-point rounding. The export fails if the relative change exceeds 0.00001 or the ID count is still too high. Inspect `transfer.txt`, the imported stiffness table and the reaction balance. Compare peaks and area averages separately. Geometric improvement alone does not demonstrate convergence or engineering validity.
 
 #### Boundary strips and bearing quality in 0.19
 
@@ -116,7 +128,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.19.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.20.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

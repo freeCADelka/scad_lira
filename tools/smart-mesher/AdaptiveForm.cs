@@ -14,6 +14,7 @@ namespace SmartMesher
         readonly Label info=new Label();
         readonly Button view=new Button();
         readonly CheckBox transfer=new CheckBox();
+        readonly ComboBox layout=new ComboBox();
         readonly TextBox original=new TextBox();
         readonly Button browseOriginal=new Button();
         string result;
@@ -22,7 +23,7 @@ namespace SmartMesher
         {
             Text=Ui.T("Adaptive refinement");
             Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(810,595);FormBorderStyle=FormBorderStyle.FixedDialog;
+            ClientSize=new Size(810,655);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;MinimizeBox=false;BackColor=Color.White;
             var caption=new Label{Text=Ui.T("Refine a solved plate"),ForeColor=Output.Ink,Font=new Font("Segoe UI",15,FontStyle.Bold)};
             caption.SetBounds(22,16,760,40);Controls.Add(caption);
@@ -56,11 +57,17 @@ namespace SmartMesher
             };
             original.TextChanged+=delegate{Hint();};
             transfer.CheckedChanged+=delegate{Hint();};
+            var mode=new Label{Text=Ui.T("Mesh layout")};mode.SetBounds(24,412,215,29);Controls.Add(mode);
+            layout.DropDownStyle=ComboBoxStyle.DropDownList;layout.AccessibleName=mode.Text;
+            layout.Items.AddRange(new object[]{Ui.T("Adaptive"),Ui.T("Structured opening and bearing zones"),
+                Ui.T("Structured opening and bearing zones (fine check)")});
+            layout.SelectedIndex=0;layout.SelectedIndexChanged+=delegate{Hint();};
+            layout.SetBounds(244,408,540,31);Controls.Add(layout);
             Hint();
-            info.ForeColor=Output.Ink;info.SetBounds(24,410,760,104);Controls.Add(info);
+            info.ForeColor=Output.Ink;info.SetBounds(24,450,760,131);Controls.Add(info);
             run.Text=Ui.T("Refine and export");run.BackColor=Output.Teal;run.ForeColor=Color.White;run.FlatStyle=FlatStyle.Flat;
-            run.SetBounds(538,528,246,42);Controls.Add(run);run.Click+=Build;
-            view.Text=Ui.T("Open output folder");view.SetBounds(24,528,230,42);view.Enabled=false;Controls.Add(view);
+            run.SetBounds(538,588,246,42);Controls.Add(run);run.Click+=Build;
+            view.Text=Ui.T("Open output folder");view.SetBounds(24,588,230,42);view.Enabled=false;Controls.Add(view);
             view.Click+=delegate{if(Directory.Exists(result))System.Diagnostics.Process.Start("explorer.exe","\""+result+"\"");};
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!run.Enabled)e.Cancel=true;};
         }
@@ -68,6 +75,11 @@ namespace SmartMesher
         {
             view.Enabled=false;
             original.Enabled=browseOriginal.Enabled=transfer.Checked;
+            if(layout.SelectedIndex>0)
+            {
+                info.Text=Ui.T("Requires a rectangular opening and compatible rows. Node IDs change. Check transitions.csv and repeat the solve. Fine mode can substantially increase model size.");
+                return;
+            }
             if(transfer.Checked && original.Text.Trim().Length>0)
             {
                 info.Text=Ui.T("Use the original LIRA TXT for forces on the selected plate in every case. Restraints, springs and other plates come from the current solver file.");
@@ -99,7 +111,7 @@ namespace SmartMesher
         }
         async void Build(object sender,EventArgs e)
         {
-            run.Enabled=view.Enabled=transfer.Enabled=original.Enabled=browseOriginal.Enabled=false;UseWaitCursor=true;
+            layout.Enabled=run.Enabled=view.Enabled=transfer.Enabled=original.Enabled=browseOriginal.Enabled=false;UseWaitCursor=true;
             info.Text=Ui.T("Checking the previous mesh and refining…");
             try
             {
@@ -109,12 +121,17 @@ namespace SmartMesher
                 if(direct){a[10]="--original";a[11]=original.Text.Trim();}
                 for(int i=0;i<5;i++){Plan.Check(files[i].Text.Trim().Length>0,"Select all input files and a new folder.");a[i==4?8:i+1]=files[i].Text.Trim();}
                 for(int i=0;i<3;i++)a[5+i]=values[i].Value.ToString();
+                if(layout.SelectedIndex>0)
+                {
+                    Array.Resize(ref a,a.Length+1);
+                    a[a.Length-1]=layout.SelectedIndex==1?"--structured":"--structured-fine";
+                }
                 var summary=await Task.Run(()=>Paving.Adapt(a));
                 info.Text=summary.Describe();
                 result=Path.GetFullPath(a[8]);view.Enabled=true;
             }
             catch(Exception ex){info.Text=Ui.Diagnostic(ex.Message);}
-            finally{UseWaitCursor=false;run.Enabled=transfer.Enabled=true;original.Enabled=browseOriginal.Enabled=transfer.Checked;}
+            finally{UseWaitCursor=false;layout.Enabled=run.Enabled=transfer.Enabled=true;original.Enabled=browseOriginal.Enabled=transfer.Checked;}
         }
     }
 }
