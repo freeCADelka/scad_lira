@@ -1,0 +1,88 @@
+# Smart Mesher changes
+
+## 0.22.0 · Experimental preview
+
+Add opt-in [cross-field alignment](README.md#cross-field-for-skew-wings-in-022)
+to contour plans and adaptive refinement. Fit local directions around skew
+wings with fixed boundary nodes and unchanged connectivity. Inspect target
+crosses and deviations in the English or Russian desktop interface and
+compare pre/post metrics in CSV. The existing mesher remains the default.
+
+Windows checks passed with `tools\smart-mesher\build.cmd test` (486)
+and `test.cmd` (39). Coverage includes a quarter-turn wrap, an orthogonal
+control, a skew bearing, fixed rims and openings, adaptive transfer with
+fitted supports, invalid inputs, field export and desktop controls.
+
+## 0.21.0 · Experimental preview
+
+Fit explicit wall, column and pier faces and axes, including isolated rotated
+rectangles. Preserve existing nodes through fitted refinement. Add a desktop
+example, geometry audit, fixed-footprint moment comparison and direct nodal
+load summaries. See [the guide](README.md#support-footprints-in-021) for
+units, clearance limits and the distinction between traces and restraints.
+
+Windows checks passed with `tools\smart-mesher\build.cmd test` (468)
+and `test.cmd` (39). Independent engineering verification remains pending.
+
+## 0.20.0 · Experimental preview
+
+Add optional structured rows at a compatible opening, bearing-aware grading,
+a finer comparison layout and an interior transition register. Preserve
+matched restraints through remeshing. Bound the number of stiffness IDs for
+large spring fields and report any grouping. Both layouts are available in
+the English and Russian desktop interface and the console.
+
+The Windows runs passed 447 checks with `tools\smart-mesher\build.cmd test`
+and 39 with `test.cmd`. Independent engineering validation remains pending.
+
+## 0.19.0 · Experimental preview
+
+Rebuild supported straight boundary transitions with conforming quadrilaterals.
+Apply bounded angle and aspect improvements in priority order, then check both
+the local and solver-rounded coordinates. Report zone counts, changed nodes
+and element groups. The [guide](README.md) explains when node IDs are reused.
+
+The Windows test run passed 437 checks with `tools\smart-mesher\build.cmd test`.
+New checks cover the directed edges of both strip templates, an interior
+distortion, protected coordinates, conservative fallback and Russian output.
+The existing runtime, file permissions and experimental status are unchanged.
+
+## 0.18.0 · Experimental preview
+
+Adaptive runs now attempt local repair of severe span distortions after selecting
+the mesh. The goal is to improve quadrilateral angles without changing connectivity,
+boundary coordinates, bearing nodes or matched restraints. The full proposal is
+discarded if a new shape warning appears at full precision or after rounding to
+five decimal places. Compare span-before-rounded.csv with rounded-review.csv and
+inspect span-moves.csv for individual displacements in millimetres.
+
+The regression suite includes a distorted interior cell, a protected bearing and
+an adaptive patch away from the defect. Run `tools\smart-mesher\build.cmd test`
+from the repository root on Windows. The preview passed 426 checks locally.
+The portable ZIP now includes a synthetic example of direct load transfer.
+
+## 0.17.0 · Direct force projection
+
+Use the optional original solver file to avoid projecting vertical nodal forces
+through multiple successive meshes. Compare changes in nodal forces and use
+`support-check` to compare area-weighted means and peaks by bearing and load case.
+Moment units follow the supplied tables.
+
+## 0.16.0 · Adaptive transfer
+
+Optionally export a loaded calculation model for the supported subset of LIRA
+text files in metres and tonne-force. The transfer includes vertical nodal forces,
+restraints and uniform bilateral vertical springs. See the [guide](README.md)
+for format restrictions and rejection criteria.
+
+## 0.15.0 · Adaptive transitions
+
+Evaluate alternative quadrilateral transitions with checks at solver precision
+and report remaining distorted cells for review.
+
+## Validation and permissions
+
+The tools run locally with the existing .NET Framework runtime. These changes add
+no network access, external SDKs or elevation requirements. Mesh indicators are
+heuristics. Verify the exported geometry, loads, equilibrium and convergence
+independently in the target solver. Independent engineering validation is pending.

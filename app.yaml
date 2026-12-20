@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "scad-lira-toolbox",
   "name": "SCAD LIRA Structural Engineering Toolbox",
-  "description": "Два самостоятельных приложения для обмена моделями и построения сеток.",
+  "description": "Two standalone Windows applications for structural model exchange and quadrilateral meshing.",
   "categories": [
     "structural",
     "bim",
@@ -10,7 +10,7 @@
   ],
   "type": "cli",
   "status": "experimental",
-  "version": "0.14.0",
+  "version": "0.22.0",
   "license": "Apache-2.0",
   "language": [
     "c#"

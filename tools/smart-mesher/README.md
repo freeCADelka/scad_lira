@@ -2,16 +2,65 @@
 
 # Smart Mesher
 
-**Available · Preview 0.14.0 · Windows x64**
+**Experimental preview 0.22.0 · Windows x64** · Published download 0.14.0
 
-The release passes 368 automated checks, including adaptive subdivision, source-to-solver matching and the Windows interface. The portable download contains the desktop and console applications and synthetic examples.
+The development build passes 486 automated checks, including cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Cross field for skew wings in 0.22
+
+Open [wings.mesh](wings.mesh), set the spacing to 0.30 m and select **Cross field alignment** before building. Turn on **Show field** and zoom in to see the violet target axes. Hover over a cell to compare its orientation with the target. For a reproducible pair, use two new output folders.
+
+```text
+smart-mesher plan wings.mesh 0.30 baseline
+smart-mesher plan wings.mesh 0.30 aligned --cross-field
+```
+
+Alternatively add one line containing `cross-field` to a contour or fitted-footprint recipe. This option is off by default. In adaptive refinement use the same checkbox or append `--cross-field` last, after any transfer and structured options. The field acts on the selected mesh before force transfer. Repeat the solver run and compare reactions, local extrema and averages over the same physical areas.
+
+The local U,V frame still follows the core. Each Q4 has a target cross, with directions 90° apart treated as equivalent. The algorithm averages (cos 4θ, sin 4θ) over shared edges, biased towards rim and void tangents, finite bearing segments, fitted rectangles and weakly towards the original mesh. Point bearings supply no angle. Up to 140 alternating sweeps relax this field. A small vector magnitude indicates competing directions. A near-zero vector falls back to the original orientation.
+
+Up to 65 position updates reduce field mismatch and angles between adjacent elements while penalizing skew and stretch. Rim, opening, fitted footprint and pinned nodes stay fixed. Interior field steps are bounded relative to the original shortest incident edge (45%, reduced to 18% inside bearings). Plain unfitted plans may also use the existing simultaneous span repair for severe cells. The field stage preserves connectivity and checks cell shape at full and rounded solver precision. It retains a candidate only if global field error, RMS turn and largest turn do not increase within numerical tolerance. Local turns and aspect ratios can still increase. These are tuning parameters and diagnostics, with no design-code acceptance implied.
+
+* `directions.png` overlays sampled crosses. `directions.csv` lists each element centre in metres, target, original and fitted rotations in degrees, and mean absolute turn to edge neighbours. Confidence is the relaxed vector length, with no statistical interpretation.
+* `field-check.csv` compares confidence-weighted RMS misalignment, unweighted RMS and peak absolute turn across shared edges, shape counts and moved nodes. The measured angle is the polar rotation at the Q4 centre, compared modulo 90°. It describes geometry only.
+
+Existing contour restrictions apply. The field cannot remove extraordinary vertices, change the core frame, infer missing contact geometry or add restraints. Inspect transitions, shape flags and load balance before re-solving. This preview has no independent engineering validation.
+
+### Support footprints in 0.21
+
+Select **Footprints** in the desktop app to load [a synthetic plan](faces.mesh) at 0.20 m. Blue outlines show the physical faces. Edit the plan, build the mesh and export to a new directory. The console uses the same generator.
+
+```text
+smart-mesher plan faces.mesh 0.20 result
+smart-mesher contact-check faces.mesh MESH.lira.txt SOLVER.txt PROPERTY NEW_FOLDER
+smart-mesher face-moments faces.mesh MESH_A SOLVER_A MOMENTS_A MESH_B SOLVER_B MOMENTS_B PROPERTY CASE NEW.csv
+```
+
+Use a contour and optional void or a single rectangular slab and optional opening. The local U,V frame applies to all records. Use unique positive integer IDs, metres and counterclockwise angles in degrees from U. Supply dimensions explicitly. Each wall has straight ends at its two axis endpoints. Width follows the rotated first axis of the column or pier, depth follows its perpendicular. For eccentric sections supply the actual footprint centre.
+
+```text
+wall-face   ID U1 V1 U2 V2 thickness
+column-face ID U V width depth angle
+pier-face   ID U V width depth angle
+```
+
+The generator fixes rows at both faces and the axis of each wall, and both centre axes and all faces of each rectangular column or pier. Orthogonal rectangles can intersect. A rotated insert uses a rigid central patch with decreasing rotation in the surrounding rows. Angle and side-ratio corrections operate in the transition region. The maximum target spacing can be reduced throughout the mesh to accommodate narrow sections. Hard station conflicts, inadequate clearance, a face beyond the slab or inside a void, partial cells, missing edges and severe shape defects stop fitted export. Use a frame aligned with long walls. The solver precision screen uses five decimal places. Check the actual solver input after import.
+
+The footprint records constrain geometry only. They create no physical vertical members, springs, rigid zones, restraints or loads. A bearing radius still defines a separate review region. The tool does not infer footprint dimensions from those radii or extract them from a native SPF. The existing wall and column guide syntax remains separate.
+
+* **faces.csv** reports nominal and clipped area, the number of cells crossed by a face, perimeter covered by complete mesh edges, centreline alignment and fit. The fit flag requires full coverage, zero cut cells and all specified edge chains. Each contact is evaluated independently. Do not sum overlapping contacts.
+* **face-edges.csv** lists mesh node pairs along the four sides and centre axes. **face-cells.csv** gives intersections above 10⁻¹² m². A cut leaves an uncovered fraction above 10⁻⁸ and area above 10⁻¹² m². The standalone contact check also accepts partial and missing contacts on an existing Q4 mesh. It verifies correspondence with the solver, evaluates exact export coordinates and reports solver element IDs.
+* **face-moments** compares area-weighted means and peaks of the larger absolute principal moment over the physical rectangles clipped to the slab. Units follow the moment tables. The command checks equal covered areas. Peaks include any intersecting cell above the area cutoff. Review small slivers separately. Face averages are sensitivity diagnostics and cannot establish section forces, punching resistance or convergence.
+* In **Adaptive** mode the source must already fit. Midpoint splits propagate to opposite edges and through protected contacts and borders. All existing nodes stay fixed. Propagation can refine the entire slab. The two opening replacement modes are incompatible with mandatory face edges. **input-face-moments.csv** describes the source case. Direct load projection adds **face-loads.csv** with sums for nodes on or inside each rectangle in tf. These mesh-dependent sums do not represent reactions.
+
+Scope and evidence. This experimental approach takes inspiration from the discussion of support idealization and critical sections in [Pacoste, Plos and Johansson, KTH report 144, sections 2–3](https://publications.lib.chalmers.se/records/fulltext/176734/local_176734.pdf) and the [AFGC guidance on mesh refinement tests](https://wiki.afgc.asso.fr/books/finite-element-modeling-and-computations-in-the-field-of-civil-engineering/page/c3-fe-and-meshing). Numerical cutoffs and rotation rules are software heuristics. The implementation is limited to rectangular footprints with adequate spacing and does not determine the appropriate support model or design section. Independent technical and structural review is pending.
 
 ### Adaptive mesh from solved plate moments
 
 Choose **Adaptive mesh…** in the desktop app. Supply the original contour plan, its previous mesh.lira.txt export, the actual LIRA solver input and a matching plate moment CSV. Select the property, load case and buffer width (2 to 12 rows). Choose a new output folder.
 
 ```text
-smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER
+smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]] [--structured|--structured-fine]
 smart-mesher converge steps.txt trend.csv 5 1
 ```
 
@@ -19,9 +68,93 @@ The optional last argument of converge restricts the comparison to one plate pro
 
 The adaptive mode accepts a single contour plan and the corresponding Q4 plate region. Solver IDs may be offset, but the selected property must preserve element order and coordinates. The program checks the contour, material, solver coordinates and completeness of the selected result set. Make sure the CSV comes from the same solve. Result IDs alone cannot prove provenance.
 
-The indicator adds 0.65 times the largest absolute jump across an edge to the larger absolute principal moment. Cells at 90% or more of the maximum seed the patch. These are selection heuristics. The program evaluates two vertex colours at two buffer widths, then prioritizes boundary and bearing quality. The new geometry has shared edge midpoints and all-quad transitions. It does not carry over loads, restraints or springs. Reapply and check them, solve in LIRA and use the new results for another pass.
+The indicator adds 0.65 times the largest absolute jump across an edge to the larger absolute principal moment. Cells at 90% or more of the maximum seed the patch. These are selection heuristics. The program evaluates two vertex colours at two buffer widths, then prioritizes boundary and bearing quality. The new geometry has shared edge midpoints and all-quad transitions. Geometry-only export remains the default. Reapply and verify loads, restraints and springs unless you explicitly request transfer.
 
 Inspect adaptive.csv for source IDs, adaptive-inputs.txt for input hashes and rounded-review.csv for severe shape flags on coordinates rounded to five decimal places. Compare with the real solver input. Further refinement can increase a point peak at a sharp corner even while fixed-area averages stabilize.
+
+#### Structured rows in 0.20
+
+Select **Structured opening and bearing zones** under **Mesh layout**, or append `--structured` as the last argument. Standard adaptive refinement remains the default. Start from the same solved input for a second run with `--structured-fine`. Export to separate folders and repeat the solver and fixed-region checks for each model.
+
+This experimental mode targets one approximately rectangular opening aligned with the local plan axes. The solver indicator selects the nearer short end. A compatible five-run seam must exist in the regularized mesh. The replacement uses continuous quadrilateral rows around both corners of that end. Splits propagate across opposite edges to avoid new hanging nodes. The regular layout divides edges in two, with three divisions along strips through the two corners. The fine check uses three divisions throughout. The selected plate is limited to 120,000 cells. Incompatible seams, lost restraints and failed shape checks stop the export.
+
+The grading pass concentrates rows towards the two corners. It allows sliding along straight boundaries, holds corners and transferred restraints, and favors smaller aspect ratios at edges and inside bearing radii. Enter walls as segments and point bearings as zero-length segments with a positive radius in metres. These are review zones. This mode does not infer a column footprint or enforce wall axes as mesh lines. Transitions can remain near supports, especially at changes in wing direction.
+
+Inspect `transitions.csv` for interior nodes incident to other than four quads, local and world XY in metres, and one-based bearing IDs in plan order. Nodes on boundaries are excluded. The candidate must avoid increases in the number of such nodes at walls, point bearings and their union. It also must pass both precision checks, reduce total shape warnings and avoid increases at the rim and bearings. See `structured.csv` for before and after counts. Earlier span and regularization logs describe the intermediate mesh. Final node and cell numbers change. In `adaptive.csv` the source element contains the new cell centre. Loads are projected using physical coordinates and shape functions.
+
+For LIRA 2024 compatibility, if the model would exceed 32,767 stiffness IDs, the exporter groups only new foundation springs with the same six-significant-digit representation. Each group uses its arithmetic mean to conserve total stiffness up to floating-point rounding. The export fails if the relative change exceeds 0.00001 or the ID count is still too high. Inspect `transfer.txt`, the imported stiffness table and the reaction balance. Compare peaks and area averages separately. Geometric improvement alone does not demonstrate convergence or engineering validity.
+
+#### Boundary strips and bearing quality in 0.19
+
+After span repair the adaptive tool attempts to reduce ordinary shape warnings. It skips this stage if any severe defect remains. The limits are unchanged. The review band is 75–105 degrees with a maximum longest-to-shortest side ratio of 1.6 along the rim and at bearings, or 2 elsewhere. The severe band is 59.99–120.01 degrees with a maximum ratio of 2.5. These are geometric screening rules.
+
+At three-way junctions on a straight rim, three angles must share 180 degrees. Moving only the inner nodes cannot put all three angles above 75 degrees. The program recognizes two local layouts and replaces nine cells with eleven, or fifteen with nineteen. It preserves the directed boundary edges of the patch and moves the transition inward. The exterior and opening nodes remain fixed. Other patterns can remain flagged.
+
+Local corrections target the rim first, then bearings and spans. A second pass tries to improve elongation even where angle warnings remain. Short smoothing steps reduce a weighted combination of angle and side-ratio errors. Each existing node outside the rebuilt interiors can move by at most 24% of its initial shortest incident edge in this stage. Inside a bearing the limit is 12%. The pass pins nodes within one tenth of that edge length from the bearing axis inside its radius. It limits movement at the edge of each bearing radius and preserves matched restraints when transfer is enabled. Rebuilt interiors use new positions and can reuse node IDs. Include every physical bearing in the plan and inspect point loads and wall intersections after export.
+
+The final candidate must reduce the total number of flagged cells without increasing the rim or bearing counts. The program checks the mean maximum angular deviation per cell and the worst side ratio in each priority zone at full precision. It checks severe flags and review counts at full and rounded precision. Warnings can move inside a rebuilt patch. Inspect the new elements and compare the results by physical region. The adaptive option table describes the accepted mesh for the selected row. Other rows describe the initial candidates.
+
+- **review-counts.csv** compares ordinary warnings before and after the new stage. A cell touching both zones is counted once on the rim.
+- **regularization.csv** identifies replaced groups and individual corrections. A strip row gives the entire old and new list of element IDs. For rebuilt cells the source ID in **adaptive.csv** refers to the parent of the nearest old cell centre in the patch. This is a diagnostic association. Force transfer uses coordinates and interpolation weights.
+- **regularized-nodes.csv** lists changed global positions in metres. Empty initial coordinates indicate added nodes. Combine this log with **span-moves.csv** to trace both stages.
+
+Repeat the solution after any change. Compare total forces, moments, spring stiffness, displacement and area-weighted local results. An unchanged warning count or a stable global maximum alone gives no guarantee of local convergence.
+
+#### Span repair in 0.18
+
+The adaptive workflow now checks the winning mesh for severe span defects before exporting. This step also covers inherited defects outside the refined patch. It leaves the element connectivity and type unchanged. It locks contour and opening nodes, nodes within bearing radii and, when transfer is enabled, the matched restraint nodes. In geometry-only mode the program has no physical restraint information.
+
+The repair considers two neighboring rows around the affected cells. It projects angle errors along their coordinate gradients and adjusts long and short edges. It limits each displacement to one quarter of the shortest incident edge. It discards the entire proposal if an element inverts, a node enters a bearing radius, a new review or severe flag appears at either precision, or the number of severe span cells fails to decrease. Interior vertices shared with rim cells may move. Inspect neighboring shapes even when flag counts improve.
+
+- **span-before-rounded.csv** records severe flags before this pass at five-decimal solver precision. Compare it with **rounded-review.csv**. The report also counts the union of full and rounded flags.
+- **span-moves.csv** lists accepted node changes in global metres and displacement magnitudes in millimetres. A header alone indicates that no change was applied.
+- **adaptive-options.csv** reports the final accepted geometry in the selected row. Use **quality.csv** for the broader review filter. A clear severe count alone cannot establish local accuracy.
+
+The regression fixture skews one interior node of a 6 m square plate with a 0.25 m grid. It checks repair away from the driving peak, verifies the bounded moves and repeats with a bearing over the defect. The protected case must retain its warning. Check the actual solver input and repeat the analysis after every geometry change.
+
+#### Direct transfer and bearing checks in 0.17
+
+When refining repeatedly, enable transfer and select **Original loads (optional)**. Use the same high-precision LIRA input TXT for each iteration. Leave this field empty for sequential transfer from the current solver input. Keep the current solver file, matching mesh and moment results together. Only the selected property's vertical nodal forces come from the original model. The current model supplies all restraints, foundation springs, material definitions and other plates.
+
+```text
+smart-mesher adapt transfer-example/source.mesh transfer-example/mesh.lira.txt transfer-example/solver.txt transfer-example/moments.csv 1 1 2 direct-output --transfer --original transfer-example/original.txt
+smart-mesher support-check PLAN.mesh MESH_A SOLVER_A MOMENTS_A MESH_B SOLVER_B MOMENTS_B PROPERTY CASE NEW.csv
+```
+
+The original model must satisfy the transfer format below. Its selected plate can have a different Q4 mesh. The program checks the property, elevation, contour, area, perimeter, loaded case IDs and force and moment resultants by case. Coordinates are in metres. Use the pre-import model with at least eight decimal places for precise boundary points. A boundary projection may move an application point by at most 0.00000005 m. Confirm that the case IDs refer to the same physical actions. Matching totals cannot rule out every incorrect load pattern.
+
+The selected forces are projected once from their original coordinates, replacing the sequential forces. The original source SHA-256 is recorded in transfer.txt. In transfer-forces.csv, use source_file with source_node to identify each contribution. transfer-map.csv always refers to the current geometry. Only loaded.lira.txt contains the transferred calculation model.
+
+- **projection-delta.csv** ranks changed nodes by absolute difference between direct and sequential loads in each case.
+- **support-loads.csv** compares signed nodal sums inside each bearing radius and reports the sum of absolute nodal changes. A point can enter or leave a region as a load moves to adjacent nodes. Overlapping regions must not be added together. These sums do not represent support reactions.
+- **input-support-moments.csv** describes the incoming solution for the selected case. After solving the export, run **support-check** with two matching sets of geometry, solver input and moments. It compares area-weighted means and peaks of the absolute principal moment in input units. Each bearing uses the local segment buffered by its radius, with 64 chords per semicircle. The mean weights each Q4 by its intersection area. The peak considers any cell with more than 1e-12 square metres of overlap. Changes are B minus A. Use consistent units and load cases in both tables.
+
+#### Adaptive transfer in 0.16
+
+Select **Transfer vertical nodal forces, restraints and uniform foundation springs** in the adaptive dialog. Import **loaded.lira.txt** into LIRA. Keep mesh.lira.txt as the geometry input for the next iteration. Run the analysis in LIRA and check solver coordinates, loads, reactions and local results before continuing.
+
+Try the [synthetic example](transfer-example/) from the extracted package directory. The supplied moments are artificial test values for selecting a patch. Use property 1, case 1 and two rings. The example contains a second plate and a second load case with forces of opposite signs.
+
+```text
+smart-mesher adapt transfer-example/source.mesh transfer-example/mesh.lira.txt transfer-example/solver.txt transfer-example/moments.csv 1 1 2 demo-output --transfer
+```
+
+The supported subset uses scheme 5, metres and tonne-force. Supply separate horizontal type 44 plates with GEI properties numbered from 1 without gaps, ordinary nodal restraints and global vertical nodal forces (0 3). The selected plate can have one positive vertical type 56 spring per node or no springs. Use this option only for a uniform, two-sided vertical foundation. The importer tests proportionality to nodal tributary areas within a rounding allowance. A matching numerical pattern alone cannot identify the physical support model. Other plate properties must have disjoint nodes. Unsupported sections, mixed spring fields and unsupported load records stop the export.
+
+- Existing restraint nodes are locked during smoothing. The selected plate is placed first in the new model. Node, element and spring property numbers can change.
+- Bilinear Q4 interpolation distributes each source force to the new nodes. The program checks nonnegative weights, unit sum and reproduction of the application point. A consistent nodal area integral redistributes the original total vertical stiffness.
+- **transfer-balance.csv** compares signed Fz, y Fz and −x Fz about the global origin by property and load case. It shows the original solver coordinates and the matched pre-rounding mesh separately. Case 0 records the stiffness sum. The program reads back the new file before publishing the folder.
+- **transfer-map.csv** lists node IDs, weights and restrained directions. **transfer-forces.csv** traces each contribution. Sum only contribution_tf because source and destination totals repeat. **transfer.txt** includes the loaded file hash.
+
+Sequential transfer uses forces already present on the previous solver mesh. Repeated projection can spread concentrations, even when resultants match. Use original forces whenever available. The transfer check covers exported actions and stiffness. Reaction equilibrium requires a separate solve.
+
+#### Transition selection in 0.15
+
+The four base layouts can each have an alternative that carries the finer mesh across nearby boundary or bearing cells. Growth stops after two passes or before doubling the initial active vertex count would be exceeded. A local search tests single and paired node moves in global coordinates. Each precision correction is limited to 0.00003 m from the smoothed location. Contours, opening edges and nodes outside the smoothing patch stay fixed during this search. The earlier smoothing step can move internal nodes. A bearing is a quality zone, not a prescribed mesh line.
+
+The program compares up to eight layouts at full precision and after rounding X and Y to five decimal places in metres. A severe flag means an angle below 59.99° or above 120.01°, or a longest-to-shortest edge ratio above 2.5. The broader review filter uses 75° to 105° and ratios up to 1.6 near edges and bearings or 2.0 elsewhere. These are geometric screening thresholds. A clear severe count alone does not establish solution accuracy.
+
+In `adaptive-options.csv`, the selected row has `selected=1`. Rim includes opening edges and cells that also touch bearings. Support counts exclude the rim. Span covers the rest. The severe and review columns count a cell once if either precision triggers the filter. Rounded columns count only severe flags at five decimals. The ranking minimizes severe rim and support counts first, then their rounded counts, then severe span flags, review counts by region and finally mesh size. Failed geometric trials are excluded and recorded in report.md when another trial succeeds.
 
 ### Fitted contours and plate moment checks
 
@@ -36,7 +169,7 @@ smart-mesher converge steps.txt trend.csv 5
 
 The second command is an offline postprocessor. Provide at least three lines of `step;solver-input.txt;moments.csv` in descending step order. Paths are relative to the manifest. Use actual LIRA solver inputs with horizontal plates (42 or 44) and optional springs (56), one section per plate, one consistent material ID per study region. Export matching comma-delimited RES data with header `case,element,type,section_count,Mx,My,Mxy` and a row for each plate and load case. Use the same units across runs. Verify matching loads, restraints, materials and result provenance separately. Geometry checks compare area and centroid per property.
 
-Output reports the area-weighted mean and 95th percentile of the larger absolute principal moment, the peak and its FE number, and absolute percentage changes relative to the previous run. A zero baseline followed by nonzero values requires review. Both consecutive pairs must meet the specified threshold. This diagnostic cannot establish convergence at singularities or replace engineering checks. Native SPF extraction, load projection and the LIRA solver are external to this CLI.
+Output reports the area-weighted mean and 95th percentile of the larger absolute principal moment, the peak and its FE number, and absolute percentage changes relative to the previous run. A zero baseline followed by nonzero values requires review. Both consecutive pairs must meet the specified threshold. This diagnostic cannot establish convergence at singularities or replace engineering checks. Native SPF extraction and solving the adaptive export require external software.
 
 [Model Converter](https://github.com/freeCADelka/scad_lira/tree/main/tools/converter)
 
@@ -44,7 +177,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.14.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.22.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

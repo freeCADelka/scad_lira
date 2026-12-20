@@ -64,6 +64,9 @@ namespace SmartMesher
         }
         bool Near(V p)
         {
+            foreach(var face in footprints)
+                if(p.x>=face.Bounds.L-1e-8 && p.x<=face.Bounds.R+1e-8 &&
+                   p.y>=face.Bounds.B-1e-8 && p.y<=face.Bounds.T+1e-8 && face.Distance(p)<1e-8)return true;
             foreach(var s in strips)
             {
                 V a=new V(s[0],s[1]),d=new V(s[2]-s[0],s[3]-s[1]);
@@ -171,7 +174,7 @@ namespace SmartMesher
         }
         void Core()
         {
-            if(outer.Length==4 && hole==null)
+            if(outer.Length==4 && hole==null && !HasFaces)
             {
                 V a=outer[0],b=outer[1],c=outer[2],d=outer[3];
                 int nx=Math.Max(1,(int)Math.Round((b-a).Len/h)),ny=Math.Max(1,(int)Math.Round((d-a).Len/h));
@@ -192,7 +195,20 @@ namespace SmartMesher
                 Plan.Check(d.Len>0 && d.x*d.y==0 && Inside(gap[i],flat) && (hole[i]-gap[i]).Len<h*.12,"Void must be near rectangular and inside the core.");
             }
             V[] all=flat.Concat(gap??new V[0]).ToArray();
-            var xs=Axis(all.Select(p=>p.x),(gap??new V[0]).Select(p=>p.x).ToArray());
+            double[] xs,ys;
+            if(HasFaces)
+            {
+                var mx=FaceAxis(all.Select(p=>p.x),true);
+                var my=FaceAxis(all.Select(p=>p.y),false);
+                double narrow=Math.Min(mx.Zip(mx.Skip(1),(a,b)=>b-a).Min(),my.Zip(my.Skip(1),(a,b)=>b-a).Min());
+                h=Math.Min(h,narrow*1.12);
+                xs=FaceRows(mx);ys=FaceRows(my);
+            }
+            else
+            {
+                xs=Axis(all.Select(p=>p.x),(gap??new V[0]).Select(p=>p.x).ToArray());
+                ys=Axis(all.Select(p=>p.y),(gap??new V[0]).Select(p=>p.y).ToArray());
+            }
             foreach(V[] cap in caps)
             {
                 double lo=Math.Min(cap[0].x,cap[1].x)-.0001,hi=Math.Max(cap[0].x,cap[1].x)+.0001;
@@ -200,13 +216,12 @@ namespace SmartMesher
                 {
                     int j=Enumerable.Range(1,xs.Length-1).Where(i=>xs[i-1]>=lo && xs[i]<=hi).OrderByDescending(i=>xs[i]-xs[i-1]).First();
                     int l=j-1,r=j;
-                    while(l>0 && xs[l-1]>=lo && !all.Any(p=>p.x==xs[l]) && r-l<8)l--;
-                    while(r<xs.Length-1 && xs[r+1]<=hi && !all.Any(p=>p.x==xs[r]) && r-l<8)r++;
+                    while(!HasFaces && l>0 && xs[l-1]>=lo && !all.Any(p=>p.x==xs[l]) && r-l<8)l--;
+                    while(!HasFaces && r<xs.Length-1 && xs[r+1]<=hi && !all.Any(p=>p.x==xs[r]) && r-l<8)r++;
                     int n=r-l+1;
                     xs=xs.Take(l).Concat(Enumerable.Range(0,n).Select(i=>xs[l]+(xs[r]-xs[l])*i/n)).Concat(xs.Skip(r)).ToArray();
                 }
             }
-            var ys=Axis(all.Select(p=>p.y),(gap??new V[0]).Select(p=>p.y).ToArray());
             Plan.Check((long)xs.Length*ys.Length<180000,"Contour station budget exceeded.");
             Func<int,int,V> point=(i,j)=>{
                 V p=new V(xs[i],ys[j]);
@@ -348,11 +363,11 @@ namespace SmartMesher
         }
         // Penalize deviation from orthogonality using cot(angle) and
         // (a²-b²)/J. Positive Jacobians are mandatory at all four corners.
-        double Energy(V[] x,V[] grad,double[] weights)
+        double Energy(V[] x,V[] grad,double[] weights,int[] affected)
         {
             double total=0;
             if(grad!=null)Array.Clear(grad,0,grad.Length);
-            for(int k=0;k<quads.Count;k++)
+            foreach(int k in affected)
             {
                 int[] q=quads[k];double w=weights[k];
                 for(int j=0;j<4;j++)
@@ -375,11 +390,13 @@ namespace SmartMesher
         }
         void Improve(V[] p,bool[] locked,double[] weights)
         {
+            // Fully locked cells contribute only a constant to the line search.
+            int[] affected=Enumerable.Range(0,quads.Count).Where(k=>quads[k].Any(i=>!locked[i])).ToArray();
             var grad=new V[p.Length];var prev=new V[p.Length];var trial=new V[p.Length];var dir=new V[p.Length];
             double step=h*h*.002,oldNorm=0;
             for(int n=0;n<115;n++)
             {
-                double E=Energy(p,grad,weights),norm=0,numer=0;
+                double E=Energy(p,grad,weights,affected),norm=0,numer=0;
                 Plan.Check(!double.IsInfinity(E),"Invalid initial cap. Adjust step.");
                 for(int i=0;i<p.Length;i++)if(!locked[i])
                 {
@@ -396,7 +413,7 @@ namespace SmartMesher
                 for(;;)
                 {
                     for(int i=0;i<p.Length;i++)trial[i]=p[i]+dir[i]*step;
-                    if(Energy(trial,null,weights)<E)break;
+                    if(Energy(trial,null,weights,affected)<E)break;
                     step*=.5;if(step<h*h*1e-12)return;
                 }
                 Array.Copy(trial,p,p.Length);
@@ -405,6 +422,7 @@ namespace SmartMesher
         }
         public void Build(Grid g)
         {
+            if(HasFaces){Fit(g);return;}
             Grid best=null;
             long score=long.MaxValue;
             foreach(double shift in new[]{0.0,.38,-.38,.65})
@@ -463,9 +481,10 @@ namespace SmartMesher
                 if(!safe)p[i]=old;
             }
         }
-        void Finish(Grid g)
+        V[] finished;
+        void Finish(Grid g,V[] repaired=null)
         {
-            V[] p=nodes.ToArray();var count=new Dictionary<long,int>();
+            V[] p=repaired??nodes.ToArray();var count=new Dictionary<long,int>();
             var border=new bool[quads.Count];var locked=new bool[p.Length];var weights=new double[quads.Count];
             foreach(int[] q in quads)for(int i=0;i<4;i++)
             {
@@ -488,7 +507,13 @@ namespace SmartMesher
                 for(int i=0;i<ring.Length;i++)length+=(ring[i]-ring[(i+1)%ring.Length]).Len;
             Plan.Check(Math.Abs(length-g.Rim)<1e-6 && p.Length-count.Count+quads.Count==(hole==null?1:0),"Unmatched contour seam.");
             if(adjustable!=null)for(int i=0;i<p.Length;i++)locked[i]|=!adjustable.Contains(i);
-            if(caps.Count>0 || adjustable!=null){Improve(p,locked,weights);BalanceFans(p,locked);if(adjustable!=null)Settle(p,locked);}
+            if(repaired==null && (caps.Count>0 || adjustable!=null)){Improve(p,locked,weights);BalanceFans(p,locked);}
+            if(repaired==null && adjustable!=null)
+            {
+                Settle(p,locked);
+                Polish(g.Input,p,locked,border);
+            }
+            if(repaired==null && adjustable!=null)finished=p;
             g.Us=new[]{p.Min(v=>v.x),p.Max(v=>v.x)};g.Vs=new[]{p.Min(v=>v.y),p.Max(v=>v.y)};
             g.Result.Title=g.Input.Original.Title;g.Result.Scheme=5;
             g.Result.Properties.Add(1,g.Input.Original.Properties[1]);

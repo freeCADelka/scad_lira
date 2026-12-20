@@ -34,6 +34,12 @@ namespace SmartMesher
         public string Recipe;
         public Boundary Outline;
         public Paving Paved;
+        public bool Cross;
+        public void EnableCross()
+        {
+            Check(Paved!=null,"Cross field needs a contour plan or fitted footprints.");
+            if(!Cross){Cross=true;Recipe+=Environment.NewLine+"cross-field"+Environment.NewLine;}
+        }
         public Axes Direction;
         public readonly Structure Members=new Structure();
         public double Map(double u,double v){return Outline==null?v:Outline.Map(u,v);}
@@ -61,7 +67,10 @@ namespace SmartMesher
         }
         public static Plan Parse(string text,bool automatic=false)
         {
-            if(automatic && !text.Split('\n').Any(s=>s.TrimStart().StartsWith("contour ",StringComparison.OrdinalIgnoreCase)))return Axes.Choose(text);
+            if(automatic && !text.Split('\n').Any(s=>{
+                var key=s.Split('#')[0].Split((char[])null,StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                return key!=null && (key.Equals("contour",StringComparison.OrdinalIgnoreCase) || key.EndsWith("-face",StringComparison.OrdinalIgnoreCase));
+            }))return Axes.Choose(text);
             var p=new Plan {Recipe=text,Original=new Model{Title="Smart Mesher",Scheme=5}};
             bool frame=false;
             double[] polygon=null;
@@ -75,6 +84,16 @@ namespace SmartMesher
                 {
                     string kind=row[0].ToLowerInvariant();
                     var a=row.Skip(1).Select(Numbers.D).ToArray();
+                    if(kind=="cross-field")
+                    {
+                        Check(!p.Cross && a.Length==0,"Specify cross-field once without arguments.");
+                        p.Cross=true;continue;
+                    }
+                    if(kind=="wall-face" || kind=="column-face" || kind=="pier-face")
+                    {
+                        if(p.Paved==null)p.Paved=new Paving();
+                        p.Paved.AddFace(kind,a);continue;
+                    }
                     if(kind=="contour" || kind=="void" || kind=="bearing")
                     {
                         if(p.Paved==null)p.Paved=new Paving();
@@ -124,8 +143,15 @@ namespace SmartMesher
             if(p.Paved!=null)
             {
                 Check(polygon==null,"Use contour without polygon.");
+                if(p.Paved.HasFaces && p.Tiles.Count==1 && p.Openings.Count<=1)
+                {
+                    foreach(var b in p.Tiles.Concat(p.Openings))
+                        p.Paved.Add(b==p.Tiles[0]?"contour":"void",new[]{b.L,b.B,b.R,b.B,b.R,b.T,b.L,b.T});
+                    p.Tiles.Clear();p.Openings.Clear();
+                }
                 p.Paved.Check(p);return p;
             }
+            Check(!p.Cross,"Cross field needs a contour plan or fitted footprints.");
             if(polygon!=null)Polygon.Attach(p,polygon);
             else if(p.Outline!=null)((Envelope)p.Outline).Attach(p);
             Check(p.Tiles.Count>0 && p.Original.Properties.Count==1,"At least one slab and one plate property are required.");
