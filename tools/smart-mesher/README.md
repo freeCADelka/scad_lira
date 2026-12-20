@@ -2,7 +2,7 @@
 
 # Smart Mesher
 
-**Experimental preview 0.22.0 · Windows x64** · Published download 0.14.0
+**Experimental preview 0.22.0 · Windows x64** · [Download Windows ZIP](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
 The development build passes 486 automated checks, including cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
 
