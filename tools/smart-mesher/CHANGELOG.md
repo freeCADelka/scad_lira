@@ -1,5 +1,18 @@
 # Smart Mesher changes
 
+## 0.23.0 · Experimental preview
+
+Add opt-in [transition rerouting](README.md#transition-rerouting-in-023)
+for structured adaptive meshes. Reconnect local rows under cross-field,
+clearance and shape checks. Recompute parent cells before transfer. Export
+the initial and final transition maps and an operation log. The desktop
+selector and summary are available in English and Russian.
+
+Windows checks passed with `tools\smart-mesher\build.cmd test` (497)
+and `test.cmd` (39). A synthetic turned row checks recovery of a regular
+grid, pinned endpoints, area, perimeter, solver precision and a second pass.
+Use a new solve after changing a mesh. Engineering validation is pending.
+
 ## 0.22.0 · Experimental preview
 
 Add opt-in [cross-field alignment](README.md#cross-field-for-skew-wings-in-022)

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "smart-mesher",
   "name": "Smart Mesher",
-  "description": "Generate quadrilateral meshes, align skew wings with a cross field, adapt to plate moments, fit wall, column and pier outlines, transfer nodal forces and audit contact coverage.",
+  "description": "Generate quadrilateral meshes, reroute rows near supports, align skew wings with a cross field, adapt to plate moments, fit wall, column and pier outlines, transfer nodal forces and audit contact coverage.",
   "categories": [
     "structural",
     "bim",
@@ -10,7 +10,7 @@
   ],
   "type": "desktop",
   "status": "experimental",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "license": "Apache-2.0",
   "language": [
     "c#"

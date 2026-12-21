@@ -2,9 +2,25 @@
 
 # Smart Mesher
 
-**Experimental preview 0.22.0 · Windows x64** · [Download Windows ZIP](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.23.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 486 automated checks, including cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 497 automated checks, including transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Transition rerouting in 0.23
+
+Open **Adaptive mesh** and choose **Structured mesh with transition rerouting**. This optional mode enables cross-field alignment. It requires the standard structured layout, a compatible near-rectangular opening and bearing records. For the CLI add `--reroute` last. To compare against 0.22, repeat the same job with a different output folder and omit only `--reroute`.
+
+```text
+smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER --structured --cross-field --reroute
+```
+
+For load transfer insert `--transfer` and optionally `--original ORIGINAL.txt` before `--structured`. The refinement, opening block and first field pass run as in 0.22. The next step can **change connectivity**. A five-cell interior vertex near a support starts a search for two adjacent 2×2 blocks. An alternate internal row reconnects eight quads around a twelve-edge loop. The algorithm tries several offsets towards the span, relaxes positions and scores local shape, support transitions and fit to the original direction field. It then recomputes the field and aligns only the affected neighbourhoods. The row changes keep the node and cell counts, first boundary row and pinned nodes of the aligned structured mesh. The earlier refinement and opening replacement can change IDs.
+
+Each accepted patch must reduce the number of irregular interior vertices inside the bearing bands, without increasing the count in any individual band. The search rejects new near misses outside the bands within the larger of 0.02 mm and 12% of the shortest incident edge at candidate evaluation. It checks full and five-decimal solver precision, rejects severe shapes and requires non-increasing support and total review counts. Individual cells can still become worse. These are geometric heuristics. The search stops at 128 trials and skips neighbourhoods larger than 1,600 nodes. Unsupported patterns and rejected candidates leave the existing rows in place. Fine and fitted-face refinement do not support this operation.
+
+* `transitions-before.csv` and `transitions.csv` list interior nodes whose incident quad count differs from four, in local and global metres. Compare the zone counts and locations. A row change can replace the irregular node with a different one.
+* `reroute.csv` lists the old and new row endpoints (one-based node IDs) and local counts before and after each change. Patches can overlap. Use the complete transition tables for totals. A header alone indicates zero accepted operations. `field-check.csv` describes the final field pass only.
+* Regenerate loads and springs, verify the exported restraints and repeat the solve. Compare moments over the same physical regions. The same element number can now identify a different area. Fewer geometric flags do not establish better force accuracy or mesh convergence.
 
 ### Cross field for skew wings in 0.22
 
@@ -177,7 +193,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.22.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.23.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

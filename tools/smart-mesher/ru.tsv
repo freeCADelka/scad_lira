@@ -449,6 +449,11 @@ Structured cell lies outside the source mesh.	Центр нового КЭ вы�
 Spring precision class changed.	При группировке изменилась точность жёсткости пружины.
 Structured opening and bearing zones	Структурированная сетка у проёма и опор
 Structured opening and bearing zones (fine check)	Структурированная сетка · контрольное сгущение
+Structured mesh with transition rerouting	Структурированная сетка · перенос переходов в пролёт
+Uses the cross field to rearrange rows near supports. Requires a rectangular opening and compatible rows. Check reroute.csv and repeat the solve.	Поле направлений помогает перестроить ряды у опор. Нужны прямоугольный проём и совместимые ряды. Проверьте reroute.csv и повторите расчёт.
+Transition rerouting requires --structured.	Для переноса переходов требуется режим --structured.
+Transition rerouting failed the quality checks.	Перестроение рядов не прошло проверку качества.
+Row changes: {0}. Transitions near supports: {1} to {2}. Trials: {3} of 128.	Перестроено рядов: {0}. Переходные узлы у опор: {1} → {2}. Проверено вариантов: {3} из 128.
 Requires a rectangular opening and compatible rows. Node IDs change. Check transitions.csv and repeat the solve. Fine mode can substantially increase model size.	Нужны прямоугольный проём и совместимые ряды КЭ. Номера узлов изменятся. Проверьте transitions.csv и повторите расчёт. Контрольное сгущение может значительно увеличить модель.
 Structured mode needs a four-corner opening.	Для структурированной сетки нужен четырёхугольный проём.
 No matching rectangular seam around the opening. Use standard refinement.	У проёма не найдены совместимые ряды. Используйте обычное сгущение.

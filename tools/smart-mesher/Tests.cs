@@ -10,8 +10,51 @@ namespace SmartMesher
 {
     internal sealed partial class Paving
     {
+        static void RerouteChecks(Action<bool,string> check)
+        {
+            // Deliberately turn an internal row in a 4 by 2 block. The
+            // independently known regular solution has no singular vertices.
+            var plan=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 16 0 16 16 0 16\nbearing 3 8.13 13 8.13 3\ncross-field");
+            var job=plan.Paved;
+            for(int x=0;x<16;x++)for(int y=0;y<16;y++)
+                if(x<6 || x>=10 || y<7 || y>=9)
+                    job.Quad(new V(x,y),new V(x+1,y),new V(x+1,y+1),new V(x,y+1));
+            V[] ring={new V(10,7),new V(10,8),new V(10,9),new V(9,9),new V(8,9),new V(7,9),
+                new V(6,9),new V(6,8),new V(6,7),new V(7,7),new V(8,7),new V(9,7)};
+            for(int s=0;s<2;s++)
+            {
+                var row=Enumerable.Range(0,7).Select(j=>ring[(j+6*s)%12]).Concat(new[]{new V(8,8)}).ToArray();
+                for(int j=0;j<8;j+=2)job.Quad(row[j],row[j+1],new V(9-2*s,8.5-s),row[(j+7)%8]);
+            }
+            var neighbours=job.nodes.Select(v=>new HashSet<int>()).ToArray();
+            foreach(var q in job.quads)for(int j=0;j<4;j++)neighbours[q[j]].Add(q[(j+1)%4]);
+            var boundary=job.nodes.Select(v=>v.x==0 || v.y==0 || v.x==16 || v.y==16).ToArray();
+            job.finished=job.nodes.ToArray();
+            for(int sweep=0;sweep<60;sweep++)for(int i=0;i<job.nodes.Count;i++)if(!boundary[i])
+                job.finished[i]=neighbours[i].Aggregate(new V(),(a,b)=>a+job.finished[b])*(1.0/neighbours[i].Count);
+            var before=(V[])job.finished.Clone();
+            var grid=new Grid(plan,1,true,new Model());
+            job.Finish(grid,job.finished);
+            grid.Field=new CrossField(grid,job.restrained);
+            check(job.Inspect(plan).Wall==4,"Synthetic turned row creates two three/five pairs");
+            job.restrained.Add(job.Node(ring[0]));job.restrained.Add(job.Node(ring[6]));
+            check(new Reroute(job,grid).Run().Count==1 && job.finished.SequenceEqual(before),"Pinned fan endpoints block reconnection");
+            job.restrained.Clear();
+            int pin=job.Node(new V(4,4));job.restrained.Add(pin);
+            var log=new Reroute(job,grid).Run();
+            var after=new Grid(plan,1,true,new Model());job.Finish(after,job.finished);
+            check(log.Count==2 && job.Inspect(plan).Rows.Count==1 && job.quads.Count==256 &&
+                Math.Abs(after.Area-256)<1e-8,"Reconnect two subdivided quads and remove both transition pairs");
+            check(before[pin].Equals(job.finished[pin]) && Enumerable.Range(0,before.Length).Where(i=>boundary[i]).All(i=>before[i].Equals(job.finished[i])) &&
+                job.Evaluate(after,0,0,false).Severity.Sum()==0,"Exact perimeter and no severe full or solver precision defects");
+            check(new Reroute(job,after).Run().Count==1,"No additional operation on a regular topology");
+        }
+
         internal static void StructuredChecks(Action<bool,string> check,Action<Action,string> reject)
         {
+            reject(()=>Adapt(new[]{"adapt","--reroute"}),"requires --structured");
+            reject(()=>Adapt(new[]{"adapt","--structured-fine","--reroute"}),"requires --structured");
+            RerouteChecks(check);
             var field=new SortedDictionary<int,double>{{0,1},{1,1.0000001}};
             check(Transfer.GroupSprings(field,2,1)==0 && field[1]!=1,"Small spring field stays exact");
             for(int i=2;i<32768;i++)field.Add(i,1+i*1e-10);
@@ -106,8 +149,14 @@ namespace SmartMesher
                 using(var form=new AdaptiveForm())
                 {
                     var modes=form.Controls.OfType<ComboBox>().Single();
-                    Test(modes.SelectedIndex==0 && modes.Items.Count==3 &&
+                    Test(modes.SelectedIndex==0 && modes.Items.Count==4 &&
                         modes.Items[2].ToString().Contains(russian?"сгущение":"fine check"),"Structured choices and default "+russian);
+                    modes.SelectedIndex=3;
+                    var autoField=form.Controls.OfType<CheckBox>().Single(b=>b.Name=="CrossField");
+                    Test(autoField.Checked && !autoField.Enabled && modes.Text.Contains(russian?"перенос":"rerouting"),
+                        "Rerouting selects the field and localized label "+russian);
+                    modes.SelectedIndex=1;
+                    Test(autoField.Enabled && !autoField.Checked,"Restore field option after rerouting");
                 }
             }
             Ui.Russian=false;
