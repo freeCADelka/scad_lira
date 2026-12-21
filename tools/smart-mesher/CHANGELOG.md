@@ -1,5 +1,18 @@
 # Smart Mesher changes
 
+## 0.24.0 · Experimental preview
+
+Add [local convergence](README.md#local-convergence-in-024) in the Windows
+interface and CLI. Move residual transitions with a bounded patch search.
+Prepare two diagnostic refinements of the same corrected mesh. Verify the
+three solver inputs and compare fixed-region plate moments across all cases.
+Report a stable last step separately from agreement on both steps.
+
+Windows checks passed with `tools\smart-mesher\build.cmd test` (509)
+and `test.cmd` (39). Tests cover a known principal moment, altered files,
+duplicate rows, local resolution, zero response and tolerance boundaries.
+External solves and independent engineering review remain necessary.
+
 ## 0.23.0 · Experimental preview
 
 Add opt-in [transition rerouting](README.md#transition-rerouting-in-023)

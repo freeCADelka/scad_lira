@@ -44,6 +44,8 @@ namespace SmartMesher
         sealed class RegionMoment
         {
             public double Area,Peak,Sum;
+            public double SizeSum;
+            public double Step {get{return SizeSum/Area;}}
             public int Count,PeakId;
             public double Mean {get{return Sum/Area;}}
             public string Fields()
@@ -73,6 +75,7 @@ namespace SmartMesher
                     if(a<=1e-12)continue;
                     if(m.Count==0 || moments[k]>m.Peak){m.Peak=moments[k];m.PeakId=ids[k];}
                     m.Count++;m.Area+=a;m.Sum+=a*moments[k];
+                    m.SizeSum+=a*Math.Sqrt(Area(q.Select(i=>nodes[i]).ToArray()));
                 }
             }
             return results;

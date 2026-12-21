@@ -78,6 +78,13 @@ namespace SmartMesher
             run.SetBounds(538,588,246,42);Controls.Add(run);run.Click+=Build;
             view.Text=Ui.T("Open output folder");view.SetBounds(24,588,230,42);view.Enabled=false;Controls.Add(view);
             view.Click+=delegate{if(Directory.Exists(result))System.Diagnostics.Process.Start("explorer.exe","\""+result+"\"");};
+            var study=new Button{Name="SupportStudy",Text=Ui.T("Local convergence…")};
+            study.SetBounds(265,588,260,42);Controls.Add(study);
+            run.EnabledChanged+=delegate{study.Enabled=run.Enabled;};
+            study.Click+=delegate{
+                using(var dialog=new StudyForm(files[0].Text,files[1].Text,files[2].Text,original.Text,
+                    (int)values[0].Value,(int)values[1].Value))dialog.ShowDialog(this);
+            };
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!run.Enabled)e.Cancel=true;};
         }
         void Hint()

@@ -162,6 +162,54 @@ namespace SmartMesher
             Ui.Russian=false;
         }
 
+        static void StudyChecks(string root)
+        {
+            double[] h={1,.8,.5};
+            Test(Paving.Stability(h,new double[]{100,95,96},5)=="STABLE","Inclusive symmetric percentage threshold");
+            Test(Paving.Stability(h,new double[]{100,80,81},5)=="LAST_STEP_ONLY","One stable step is insufficient");
+            Test(Paving.Stability(h,new double[]{100,101,110},5)=="REVIEW","Reject rising peak");
+            Test(Paving.Stability(h,new double[3],5)=="NO_SIGNAL","No convergence claim for zero moments");
+            Test(Paving.Stability(new double[]{1,.6,.59},new double[]{10,10,10},5)=="INSUFFICIENT_REFINEMENT",
+                "Unchanged local resolution blocks agreement");
+            string example="transfer-example",dir=Path.Combine(root,"study");
+            Directory.CreateDirectory(dir);
+            string plan=Path.Combine(dir,"plan.mesh");
+            File.WriteAllText(plan,"plate 1000 0.2 0.3\ncontour 0 0 6 0 6 6 0 6\nbearing 3 3 3 3 1.1");
+            string[] a={"study-level",plan,Path.Combine(example,"mesh.lira.txt"),Path.Combine(example,"solver.txt"),"1","1","1,1","0",dir+"-rejected"};
+            Reject(()=>Paving.StudyLevel(a),"unique bearing");
+            a[6]="1";
+            for(int i=0;i<3;i++)
+            {
+                string folder=Path.Combine(dir,"L"+i);a[7]=i.ToString();a[8]=folder;
+                Paving.StudyLevel(a);
+                string loaded=Path.Combine(folder,"loaded.lira.txt");
+                File.Copy(loaded,Path.Combine(folder,"solver.txt"));
+                int count=MomentTrend.Records(File.ReadAllText(loaded),1).Count(r=>r[0]=="44");
+                using(var writer=new StreamWriter(Path.Combine(folder,"moments.csv")))
+                {
+                    writer.WriteLine("case,element,type,section_count,Mx,My,Mxy");
+                    for(int lc=1;lc<=2;lc++)for(int k=1;k<=count;k++)
+                        writer.WriteLine(lc+","+k+",44,1,3,-3,4");
+                }
+            }
+            var args=new[]{"study-check",dir,"5",Path.Combine(dir,"summary.csv")};
+            Paving.StudyCheck(args);
+            var rows=File.ReadAllLines(args[3]).Skip(1).Select(line=>line.Split(',')).ToArray();
+            Test(rows.Length==4 && rows.All(r=>r.Last()=="STABLE" && Near(Numbers.D(r[7]),5) && Near(Numbers.D(r[9]),5)),
+                "Two load cases and three levels recover principal magnitude five");
+            Reject(()=>Paving.StudyCheck(args),"new comparison file");
+            args[3]=Path.Combine(dir,"invalid.csv");
+            string target=Path.Combine(dir,"L1","moments.csv");
+            File.AppendAllText(target,"1,1,44,1,3,-3,4\n");
+            Reject(()=>Paving.StudyCheck(args),"repeated result");
+            File.AppendAllText(Path.Combine(dir,"L0","source.mesh"),"\n");
+            Reject(()=>Paving.StudyCheck(args),"export changed");
+            Test(!File.Exists(args[3]),"Invalid series creates no result file");
+            using(var form=new StudyForm(plan,a[2],a[3],"",1,1))
+                Test(form.Controls.OfType<NumericUpDown>().Single().Value==5 && form.Controls.Find("Bearings",true).Length==1,
+                    "Desktop local convergence threshold and selector");
+        }
+
         static void FieldChecks(string root)
         {
             double rad=Math.PI/180;
@@ -1515,6 +1563,7 @@ namespace SmartMesher
                 AdaptiveChecks(root);
                 FootprintChecks(root);
                 FieldChecks(root);
+                StudyChecks(root);
                 var wing=Plan.Load("wings.mesh","plan");
                 var paved=Grid.Build(wing,.3);
                 Test(Near(paved.Area,142.002) && paved.Cells.All(tile=>tile.Area>0 && tile.Scaled>0) &&

@@ -2,9 +2,28 @@
 
 # Smart Mesher
 
-**Experimental preview 0.23.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.24.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 497 automated checks, including transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 509 automated checks, including local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Local convergence in 0.24
+
+Open **Adaptive mesh → Local convergence**. Use a contour plan with `bearing` records, a matching plate mesh and its LIRA solver TXT. Use the same property and reference case as in the adaptive window. Where available, supply the original force deck to avoid repeated interpolation. Enter one-based bearing numbers in plan order, separated by commas. Choose an empty folder and prepare the three levels. The study uses the transfer profile for separate horizontal Q4 plates, vertical nodal forces, restraints and optional uniform-area vertical springs. Fitted-face plans are outside this mode.
+
+1. **L0** attempts to move residual irregular vertices out of bearing zones. It translates a local patch with a cubic taper over up to eight rings and projects angle, shape and clearance constraints. The search tries at most 60 shifts, preserves connectivity, the boundary row and pinned nodes, and rejects an increase in protected or total review counts. It may leave difficult vertices in place. Check `clearance.csv` and both transition maps.
+2. **L1** splits a subset of edge strips and **L2** splits all strips crossing the chosen zones. Each level starts from the same corrected baseline. A split propagates along opposite edges for conformity and may extend to the boundary. The refined meshes can contain many elongated cells. Review shapes and use these levels for sensitivity checks only. The 120,000-cell and LIRA material limits still apply.
+3. Solve each `loaded.lira.txt` separately. In each level folder place the corresponding actual solver input as `solver.txt` and the complete plate result table as `moments.csv`. Use the header `case,element,type,section_count,Mx,My,Mxy` with one section per plate, all load cases and consistent units. Open the same study folder and choose **Check results**. The app does not invoke LIRA. Match each CSV to its run carefully. The CSV schema carries no solver-run identity.
+
+```text
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE 1,2 0 ROOT/L0 [--original ORIGINAL.txt]
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE 1,2 1 ROOT/L1 [--original ORIGINAL.txt]
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE 1,2 2 ROOT/L2 [--original ORIGINAL.txt]
+smart-mesher study-check ROOT 5 NEW.csv
+```
+
+The checker matches input digests, coordinates, connectivity, cases, stiffnesses, restraints and forces with allowances for TXT rounding. It rejects repeated result files, missing rows, inconsistent coverage and severe geometric defects. For each fixed band, compute the larger absolute principal moment from Mx, My and Mxy. Compare its area-weighted mean and the maximum over intersecting cells. Use the overlap area as the weight for both the mean and the effective size h (weighted mean of the square root of the full cell area in m²). The moment units follow the solver table. This check covers plate moments only.
+
+For each step the percentage is 100 × |a − b| / max(|a|, |b|), with equal values giving zero. Each step must reduce h by at least 5%. The separate moment tolerance defaults to 5% and is adjustable. **STABLE** means both changes are within tolerance. **LAST_STEP_ONLY** means only the second change is within tolerance. **REVIEW** indicates a failed final step. **NO_SIGNAL** and **INSUFFICIENT_REFINEMENT** do not establish stability. These are screening rules. They give no bound on discretization error or structural adequacy.
 
 ### Transition rerouting in 0.23
 
@@ -193,7 +212,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.23.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.24.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

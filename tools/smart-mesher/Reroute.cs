@@ -164,13 +164,13 @@ namespace SmartMesher
                 return s;
             }
             // Search radially for clearance from all overlapping bearing bands.
-            V Away(int i,double clearance)
+            V Away(int i,double clearance,bool wide=false)
             {
                 V x=p[i];
                 if(!job.Near(x))return x;
                 var bands=job.strips.Where(s=>StripDistance(s,x)<s[4]+1.5).ToArray();
                 double step=stars[i].Average(k=>(p[Next(k,i,1)]-x).Len);
-                for(int l=1;l<=30;l++)for(int j=0;j<32;j++)
+                for(int l=1;l<=(wide?55:30);l++)for(int j=0;j<32;j++)
                 {
                     V v=x+new V(Math.Cos(j*Math.PI/16),Math.Sin(j*Math.PI/16))*(step*l*.1);
                     if(bands.All(s=>StripDistance(s,v)>s[4]+clearance*step))return v;
@@ -204,15 +204,31 @@ namespace SmartMesher
                     Rotate(i,a,step,free);Rotate(j,b,-step,free);
                 }
             }
-            void Relax(int[] local,int[] active,double clearance)
+            void Relax(int[] local,int[] active,double clearance,int focus=-1)
             {
                 var free=new HashSet<int>(active);
-                for(int pass=0;pass<12;pass++)
+                if(focus<0)for(int pass=0;pass<12;pass++)
                 foreach(int i in active)
                 {
                     V sum=new V();
                     foreach(int k in stars[i])sum+=p[Next(k,i,1)];
                     p[i]=sum*(1.0/stars[i].Count);
+                }
+                V originTarget=new V();
+                var safe=active.Where(i=>focus>=0 && stars[i].Count!=4 && (i==focus || !job.Near(p[i]))).ToArray();
+                if(focus>=0)
+                {
+                    V origin=p[focus],delta=Away(focus,clearance,true)-origin;
+                    originTarget=origin+delta;
+                    double radius=stars[focus].Average(k=>(p[Next(k,focus,1)]-origin).Len)*7;
+                    radius=Math.Min(radius,local.SelectMany(k=>cells[k]).Where(v=>!free.Contains(v)).Min(v=>(p[v]-origin).Len));
+
+                    foreach(int i in active)
+                    {
+                        double u=Math.Min(1,(p[i]-origin).Len/radius);
+
+                        p[i]+=delta*((1-u)*(1-u)*(1+2*u))*Math.Min(1,radius*.28/Math.Max(1e-9,delta.Len));
+                    }
                 }
                 double[] limits=new double[local.Length],ratios=new double[local.Length];
                 for(int n=0;n<local.Length;n++)
@@ -227,7 +243,7 @@ namespace SmartMesher
                         return Math.Atan2(Cross(u,v),Dot(u,v));
                     }).Take(2))limits[Array.IndexOf(local,k)]=Math.PI/6;
                 }
-                var aim=active.Where(v=>clearance>0 && stars[v].Count!=4 && job.Near(p[v])).ToDictionary(i=>i,i=>Away(i,clearance));
+                var aim=focus>=0?new Dictionary<int,V>{{focus,originTarget}}:active.Where(v=>clearance>0 && stars[v].Count!=4 && job.Near(p[v])).ToDictionary(i=>i,i=>Away(i,clearance));
                 var edges=new Dictionary<long,int>();var pairs=new List<Tuple<int,int>>();
                 foreach(int k in local)for(int j=0;j<4;j++)
                 {
@@ -236,13 +252,24 @@ namespace SmartMesher
                 }
                 // Fade the separation and turn targets before the final pure
                 // angle / aspect projections. Accept only the measured outcome.
-                for(int pass=0;pass<880;pass++)
+                for(int pass=0;pass<(focus>=0?1150:880);pass++)
                 for(int n=0;n<local.Length;n++)
                 {
                     int[] q=cells[local[n]];
-                    if(n==0 && pass%5==0 && pass>=100 && pass<700)Smooth(pairs,free,(pass<420?26:31)*Math.PI/180);
-                    if(n==0 && pass<290)foreach(var entry in aim)p[entry.Key]=At(p[entry.Key],entry.Value,.06);
-                    if(pass==470)
+                    if(n==0 && pass%5==0 && pass>=100 && pass<(focus>=0?540:700))Smooth(pairs,free,(pass<420?26:31)*Math.PI/180);
+                    if(n==0 && pass<(focus>=0?370:290))foreach(var entry in aim)p[entry.Key]=At(p[entry.Key],entry.Value,.06);
+                    if(n==0 && focus>=0 && pass<815 && pass%3==0)foreach(int id in safe)
+                    {
+                        if(id==focus && pass<380)continue;
+                        foreach(var band in job.strips)
+                        {
+                            V a=new V(band[0],band[1]),d=new V(band[2]-a.x,band[3]-a.y);
+                            V normal=p[id]-a-d*Math.Max(0,Math.Min(1,Dot(p[id]-a,d)/Math.Max(Dot(d,d),1e-20)));
+                            double gap=band[4]+.3*stars[id].Min(k=>(p[Next(k,id,1)]-p[id]).Len)-normal.Len;
+                            if(gap>0 && normal.Len>1e-8)p[id]+=normal*(.35*gap/normal.Len);
+                        }
+                    }
+                    if(pass==(focus>=0?590:470))
                     {
                         ShapeCheck a;
                         if(!Measure(p,q,out a)|| a.Min<74.95 || a.Max>105.05)limits[n]=Math.PI/6;
@@ -331,6 +358,62 @@ namespace SmartMesher
                 Switch(move,false);
                 for(int k=0;k<active.Length;k++)p[active[k]]=saved[k];
                 return pick;
+            }
+            // Translate a residual fan and its neighbours with a cubic
+            // falloff. Keep the topology, perimeter row and supports fixed.
+            public List<string> Clear()
+            {
+                var audit=new List<string>{"node,local_transitions_before,local_transitions_after,bearing_checks_before,bearing_checks_after,span_checks_before,span_checks_after"};
+                int trials=0;
+                foreach(int i in Enumerable.Range(0,p.Length).Where(v=>!locked[v] && stars[v].Count!=4 && job.Near(p[v])).OrderBy(v=>stars[v].Count).ToArray())
+                {
+                    if(!job.Near(p[i]))continue;
+                    var nodes=new HashSet<int>{i};
+                    for(int j=0;j<8 && nodes.Count<=1600;j++)nodes.UnionWith(nodes.SelectMany(v=>stars[v]).SelectMany(k=>cells[k]).ToArray());
+                    if(nodes.Count>1600)continue;
+                    int[] active=nodes.Where(v=>!locked[v] && !stars[v].Any(k=>cells[k].Any(t=>rim[t]))).OrderBy(v=>v).ToArray();
+
+                    if(!active.Contains(i))continue;
+                    int[] local=active.SelectMany(v=>stars[v]).Distinct().OrderBy(k=>k).ToArray();
+                    int[] vertices=local.SelectMany(k=>cells[k]).Distinct().ToArray();
+                    V[] saved=active.Select(v=>p[v]).ToArray(),best=null;
+                    var empty=new int[0];
+                    var before=Rate(local,vertices,empty);
+                    Score score=null;
+                    double min=double.MaxValue;
+                    foreach(double clearance in new[]{.55,1.15,1.65,2.1})
+                    {
+                        if(trials>=60)break;
+                        trials++;
+                        Relax(local,active,clearance,i);
+                        var after=Rate(local,vertices,empty);
+                        if(after.bad>0 && after.bad<5)
+                        {
+                            PolishPatch(local,active,vertices);
+                            after=Rate(local,vertices,empty);
+                        }
+
+                        double cost=after.bear*1000+after.support*20+after.span+after.fit;
+                        if(after.bad==0 && !job.Near(p[i]) && after.wall<=before.wall && after.point<=before.point && after.bear<before.bear && after.close.IsSubsetOf(before.close) &&
+                            after.counts.Zip(before.counts,(a,b)=>a<=b).All(ok=>ok) && after.support<=before.support &&
+                            after.support+after.span<=before.support+before.span && cost<min)
+                        {min=cost;score=after;best=active.Select(v=>p[v]).ToArray();}
+                        for(int k=0;k<active.Length;k++)p[active[k]]=saved[k];
+                    }
+                    if(best!=null)
+                    {
+                        for(int k=0;k<active.Length;k++)p[active[k]]=best[k];
+                        audit.Add((i+1)+","+before.bear+","+score.bear+","+before.support+","+score.support+","+before.span+","+score.span);
+                        Changed.UnionWith(active);
+                    }
+                    if(trials>=60)break;
+                }
+                if(audit.Count>1)
+                {
+                    Changed.RemoveWhere(i=>stars[i].Count!=4);
+                    job.quads=cells.ToList();job.finished=p;job.nodes=p.ToList();job.CheckEdges();
+                }
+                return audit;
             }
             public List<string> Run()
             {

@@ -448,6 +448,29 @@ Structured replacement would remove a restraint.	Перестроение уда
 Structured cell lies outside the source mesh.	Центр нового КЭ выходит за исходную сетку.
 Spring precision class changed.	При группировке изменилась точность жёсткости пружины.
 Structured opening and bearing zones	Структурированная сетка у проёма и опор
+Local convergence…	Локальная сходимость…
+Study folder	Папка проверки
+Bearing IDs (1,2,3)	Номера зон (1,2,3)
+Tolerance, %	Допуск, %
+Property {0}, reference case {1}. All cases are checked. Choose an empty folder to prepare L0, L1 and L2. Solve each loaded.lira.txt in LIRA. Place solver.txt and moments.csv in each level folder, then run the check.	Жёсткость {0}, опорное загружение {1}. Проверяются все загружения. Укажите пустую папку для сеток L0, L1 и L2. Рассчитайте каждый loaded.lira.txt в ЛИРА. В папку каждого уровня поместите solver.txt и moments.csv, затем запустите проверку.
+Prepare three meshes	Подготовить три сетки
+Check results	Проверить результаты
+Choose a study folder.	Выберите папку проверки.
+Choose an empty study folder.	Для подготовки сеток выберите пустую папку.
+Preparing level {0} of 3…	Подготовка сетки {0} из 3…
+Three meshes prepared. Check shapes before solving. Use the refined levels for comparison only.	Три сетки готовы. Проверьте форму КЭ до расчёта. Сгущённые сетки предназначены только для сравнения.
+Checking solver inputs and plate moments…	Сверка схем и моментов в пластинах…
+Stable on both steps: {0} of {1}. Review the remaining rows in the CSV.	В пределах допуска на обоих шагах: {0} из {1}. Проверьте остальные строки в CSV.
+Study source or export changed.	Изменились исходные данные или файлы экспорта.
+Select unique bearing IDs present in the plan.	Укажите номера существующих зон опирания без повторов.
+No contact area for a selected bearing.	Выбранная зона не пересекается с плитой.
+Severe elements in the study mesh.	Обнаружены сильные искажения КЭ в проверочной сетке.
+Solver deck differs from the exported model.	Схема ЛИРА отличается от экспортированной модели.
+Repeated result table.	Повтор одной таблицы результатов.
+Wrong study level.	Неверный уровень сгущения.
+Solver nodal load changed.	Изменилась узловая нагрузка в ЛИРА.
+Solver spring changed.	Изменена жёсткость пружины.
+Clearance checks failed.	Перенос узлов не прошёл проверку качества.
 Structured opening and bearing zones (fine check)	Структурированная сетка · контрольное сгущение
 Structured mesh with transition rerouting	Структурированная сетка · перенос переходов в пролёт
 Uses the cross field to rearrange rows near supports. Requires a rectangular opening and compatible rows. Check reroute.csv and repeat the solve.	Поле направлений помогает перестроить ряды у опор. Нужны прямоугольный проём и совместимые ряды. Проверьте reroute.csv и повторите расчёт.
