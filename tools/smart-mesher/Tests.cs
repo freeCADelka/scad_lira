@@ -196,6 +196,34 @@ namespace SmartMesher
             Ui.Russian=false;
         }
 
+        static void WingChecks(string root)
+        {
+            foreach(int id in new[]{5,245})
+            {
+                var c=new PlanCase(26026,id);
+                var g=Grid.Build(Plan.Parse(c.Text,true),c.Step);
+                Test(Near(g.Area,c.Area) && Near(g.Rim,c.Length) &&
+                    g.Cells.All(q=>q.MinAngle>=59.99 && q.MaxAngle<=120.01 && q.Ratio<=2.5),
+                    "Wing without severe distortions "+id);
+                var dir=Path.Combine(root,"wing-"+id);
+                Output.Export(g,dir);
+                var log=File.ReadAllLines(Path.Combine(dir,"wing-options.csv"));
+                var rows=log.Skip(1).Select(a=>a.Split(',')).ToArray();
+                Test(rows.Length>=13 && rows.All(r=>r.Length==10) &&
+                    rows.Single(r=>r[0]=="1")[1]==g.WingStrategy &&
+                    rows.Single(r=>r[0]=="1")[3]=="0","Audited winner at both precisions "+id);
+                var valid=rows.Where(r=>r[2]=="valid");
+                var first=valid.OrderBy(r=>string.Join("",r.Skip(3).Select(n=>int.Parse(n).ToString("D10"))),
+                    StringComparer.Ordinal).First();
+                Test(first[0]=="1" && int.Parse(first[9])==g.Cells.Count,"Best valid wing score "+id);
+                var again=Grid.Build(Plan.Parse(c.Text,true),c.Step);
+                Test(again.WingTrials.SequenceEqual(log) && g.Result.Nodes.SelectMany(v=>v)
+                    .SequenceEqual(again.Result.Nodes.SelectMany(v=>v)),"Repeatable wing coordinates "+id);
+            }
+            Test(Grid.Build(Plan.Parse("plate 1000 .2 .3\ncontour 0 0 6 0 6 6 0 6"),.5).WingTrials==null,
+                "No wing search for a rectangular contour");
+        }
+
         static void BenchmarkChecks(string root)
         {
             var suite=Enumerable.Range(1,1000).Select(i=>new PlanCase(26026,i)).ToArray();
@@ -1649,6 +1677,7 @@ namespace SmartMesher
                 FieldChecks(root);
                 StudyChecks(root);
                 BenchmarkChecks(root);
+                WingChecks(root);
                 var wing=Plan.Load("wings.mesh","plan");
                 var paved=Grid.Build(wing,.3);
                 Test(Near(paved.Area,142.002) && paved.Cells.All(tile=>tile.Area>0 && tile.Scaled>0) &&

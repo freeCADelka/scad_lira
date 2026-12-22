@@ -50,6 +50,8 @@ namespace SmartMesher
         internal sealed class Result
         {
             public PlanCase Case;
+            public string Strategy="";
+            public int Attempts;
             public string Status="REJECTED",Reason="",Stage="input",Study="NA",Mode="";
             public int Count,Review,Rim,Support,Severe;
             public double Area,Length,Ratio,Low,High;
@@ -61,7 +63,7 @@ namespace SmartMesher
                 return string.Join(",",new[]{Case.Key,Case.Holdout?"holdout":"development",Case.Family,Case.Shape,Mode,Numbers.F(Case.Step),
                     Case.Holes.ToString(),Status,Count.ToString(),Review.ToString(),Rim.ToString(),Support.ToString(),Severe.ToString(),
                     Numbers.F(Area),Numbers.F(Length),Numbers.F(Ratio),Numbers.F(Low),Numbers.F(High),Study,
-                    string.Join(",",Levels),string.Join(",",Steps.Select(a=>a==null?"":string.Join(" ",a.Select(Numbers.F)))),Stage,Record(Reason)});
+                    string.Join(",",Levels),string.Join(",",Steps.Select(a=>a==null?"":string.Join(" ",a.Select(Numbers.F)))),Stage,Record(Reason),Strategy,Attempts.ToString()});
             }
         }
         static Result RunOne(PlanCase c,string folder)
@@ -73,6 +75,11 @@ namespace SmartMesher
                 Plan plan=Plan.Parse(c.Text,true);
                 r.Stage="build";
                 var g=Grid.Build(plan,c.Step,false,true,repair:true);
+                if(g.WingTrials!=null)
+                {
+                    r.Strategy=g.WingStrategy;r.Attempts=g.WingTrials.Count-1;
+                    File.WriteAllLines(Path.Combine(folder,"meshes",c.Key+"-options.csv"),g.WingTrials);
+                }
                 r.Stage="geometry";
                 r.Count=g.Cells.Count;
                 r.Area=g.Area;r.Length=g.Rim;
@@ -120,7 +127,7 @@ namespace SmartMesher
             int done=0;
             using(var log=new StreamWriter(Path.Combine(directory,"results.csv")))
             {
-                log.WriteLine("id,split,family,shape,mode,step_m,holes,status,quads,review,rim_review,support_review,severe,area_m2,boundary_m,max_ratio,min_angle,max_angle,study,L0,L1,L2,h0_m,h1_m,h2_m,stage,reason");
+                log.WriteLine("id,split,family,shape,mode,step_m,holes,status,quads,review,rim_review,support_review,severe,area_m2,boundary_m,max_ratio,min_angle,max_angle,study,L0,L1,L2,h0_m,h1_m,h2_m,stage,reason,strategy,attempts");
                 Parallel.For(0,cases.Length,new ParallelOptions{MaxDegreeOfParallelism=Math.Min(6,Environment.ProcessorCount),CancellationToken=cancel},i=>{
                     var row=RunOne(cases[i],directory);
                     lock(log)

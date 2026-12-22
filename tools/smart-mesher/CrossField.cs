@@ -301,6 +301,7 @@ namespace SmartMesher
                     if(mesh.HasFaces)mesh.InspectFaces(output,null,null,true);
                 }
                 output.Field=this;
+                output.WingTrials=source.WingTrials;output.WingStrategy=source.WingStrategy;
                 if(owner!=null)owner.finished=saved;
                 output.Result.Notes.Add("Cross field in local axes. Fixed connectivity. See directions.csv and field-check.csv. Nodes moved: "+changed+".");
                 return output;

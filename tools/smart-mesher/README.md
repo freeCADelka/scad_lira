@@ -2,9 +2,42 @@
 
 # Smart Mesher
 
-**Experimental preview 0.26.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.27.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 540 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 549 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Projecting wings in 0.27
+
+**Goal.** Reduce distorted quadrilaterals where a convex projecting wing meets an orthogonal core. Preserve the contour, openings, conformity and corner orientation. Use the same input coordinates, step in metres and thresholds as 0.26. This automatic search applies to supported `contour` caps without fitted faces. Other meshing modes keep their existing paths.
+
+The program compares 13 layouts and smoothing policies, including the unsmoothed reference after initial conditioning. It tries rows parallel to the outside edge or the seam, different offsets and pitches, a corner split and, for five-sided caps, three quadrilateral blocks sharing the core stations. Up to four more seam layouts are tested if strong distortions remain. Interior nodes may move in two directions. Sliding on straight exterior segments keeps corner and opening coordinates fixed. An invalid layout is discarded. If none pass, the build fails. A valid mesh can still contain flagged cells.
+
+**Selection.** Each element counts once if flagged at full or rounded solver precision. The lowest tuple wins, in this order.
+
+1. Severe count anywhere, then on the boundary, then at bearings away from the boundary.
+2. Weighted review count (9 per boundary cell, 6 per other bearing cell and 1 per span cell).
+3. Boundary review count, total review count, then number of quads. Ties keep the earlier layout.
+
+These are program heuristics. Lower aggregate counts can hide a local increase. Review both protected zones on individual projects. The export includes `wing-options.csv` with pre-alignment scores and the chosen strategy. Cross-field alignment runs afterwards when enabled. Use `quality.csv` for final geometry. Benchmark runs include `strategy`, `attempts` and `meshes/ID-options.csv`.
+
+**Paired regression on Windows x64.** Each row covers 1,000 synthetic plans. Rim and support columns count flagged cells and can overlap. Severe counts were identical at both precisions.
+
+| Seed | Version | Built | Clean | Review only | Severe plans | Severe Q4 | Flagged Q4 | Rim | Support |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 26026 | 0.26 | 996 | 821 | 136 | 39 | 180 | 36,654 | 1,860 | 519 |
+| 26026 | 0.27 | 996 | 821 | 175 | 0 | 0 | 35,592 | 1,673 | 436 |
+| 982933 | 0.26 | 993 | 826 | 135 | 32 | 120 | 27,287 | 1,612 | 379 |
+| 982933 | 0.27 | 993 | 826 | 167 | 0 | 0 | 26,202 | 1,429 | 336 |
+
+The second seed was reserved before evaluation. Both sets use suite v1 and have disjoint local plan records. All 100 wing plans had fewer flags but still required review. Boundary flags increased on 26026/0045, 26026/0665 and 982933/0865. Support flags increased on 26026/0285, 26026/0925 and 982933/0765. The other 1,900 results were unchanged. Both versions refused nine slopes outside the polygon profile and two fitted-face builds with inverted cells. Of 400 grading studies, 219 met both resolution steps, 81 fell short and all 100 wing studies stopped at the clearance guard. Primary mesh improvements do not establish force convergence or validate a building design.
+
+To reproduce, run the benchmark with each executable into separate folders using the same seed. Run the independent verifier on each folder once, then join verified exports by ID using Python from the repository root. The comparison rejects missing audits, changed inputs or different steps. Use a new CSV path for each run.
+
+```text
+python scripts/verify_benchmark.py Before
+python scripts/verify_benchmark.py After
+python scripts/compare_benchmark.py Before After pairs.csv
+```
 
 ### Geometry benchmark in 0.26
 
@@ -33,7 +66,7 @@ Read inputs from `plans/ID.mesh`. Coordinates and step are in metres, angles in 
 - The 200 cases using bearing bands also exercise the three-level geometry path from the previous release, without transfer or analysis. Inspect available exports under `levels/ID-Ln.txt`. **REFINED** requires more cells and at least a 5% drop in effective size at every band on each step. **INSUFFICIENT** misses that test. **STOPPED** fails a study guard. **NA** is outside this profile. Band sizes in columns h0_m through h2_m follow input order. Passing these checks says nothing about force convergence.
 - An optional independent check from the source repository uses Python 3, NumPy and Shapely 2. Run `python scripts/verify_benchmark.py NewRun` once. It reads the saved geometry, checks the domain, directed edge pairing, boundary and holes, area, elevation, corner orientation, cell counts and shape metrics, and writes `independent.csv`. An OK row means geometry checks and reported severe counts agree. Severe cells are still listed.
 
-**Seed 26026, Windows x64.** 996 primary exports, 821 clean, 136 review, 39 severe and 4 rejected at the polygon slope limit. All 39 severe cases were projecting wings. Of 200 band studies, 107 met both local resolution steps, 43 had insufficient refinement and all 50 wing studies stopped at the clearance checks. These are synthetic geometry regressions, with deliberately challenging cases. They do not measure accuracy or success rates on real buildings.
+**Historical 0.26 result, seed 26026, Windows x64.** 996 primary exports, 821 clean, 136 review, 39 severe and 4 rejected at the polygon slope limit. All 39 severe cases were projecting wings. Of 200 band studies, 107 met both local resolution steps, 43 had insufficient refinement and all 50 wing studies stopped at the clearance checks. These are synthetic geometry regressions, with deliberately challenging cases. They do not measure accuracy or success rates on real buildings.
 
 ### Graded local convergence in 0.25
 
@@ -225,7 +258,7 @@ In `adaptive-options.csv`, the selected row has `selected=1`. Rim includes openi
 
 Open [wings.mesh](wings.mesh) in the desktop app or run the CLI. This mode accepts a single ordered `contour` in the local frame. Use a simple quadrilateral, or an orthogonal core with optional convex caps at vertical returns. A cap can include 45° edges. The local frame must follow the core. One near-rectangular internal `void` is supported. A `bearing x1 y1 x2 y2 radius` record prioritizes cells near a segment or point. It does not create physical restraints.
 
-The step is a target. The generator grades both axes near opening corners, aligns each cap with its longest outer edge, pairs internal triangles and splits the faces into conforming quads. It checks areas, boundary lengths, topology and positive corner Jacobians. If a severe flag remains at a support or edge, it retries shifted rows. Review remaining flags in quality.csv. Q1–Q4 are local sides in the edge inspector. Standard polygon and imported-model workflows remain separate.
+The step is a target. The generator grades both axes near opening corners, compares [wing layouts](#projecting-wings-in-027) and exports conforming quads. The edge and seam layouts use internally paired and subdivided triangles. It checks areas, boundary lengths, topology and positive corner Jacobians. Review remaining flags in quality.csv. Q1–Q4 are local sides in the edge inspector. Standard polygon and imported-model workflows remain separate.
 
 ```text
 smart-mesher plan wings.mesh 0.30 new-folder
@@ -242,7 +275,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.26.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.27.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

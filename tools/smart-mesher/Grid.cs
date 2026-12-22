@@ -73,6 +73,8 @@ namespace SmartMesher
         public Junctions JunctionStudy;
         public Perimeter Repair;
         public Paving.CrossField Field;
+        public List<string> WingTrials;
+        public string WingStrategy;
         // A signed index addresses one original strip across all connected levels.
         internal int Strip(double coordinate,bool alongU)
         {

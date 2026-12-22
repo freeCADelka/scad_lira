@@ -7,8 +7,8 @@ Choose the job you need to do. Each application runs independently, includes a c
 | **01　[Model Converter](tools/converter/)** | **02　[Smart Mesher](tools/smart-mesher/)** |
 | :--- | :--- |
 | [![Model Converter for SCAD and LIRA](tools/converter/desktop.png)](tools/converter/) | [![Smart Mesher showing three connected levels](tools/smart-mesher/desktop.png)](tools/smart-mesher/) |
-| **Available · Preview 0.1.0** | **Source preview 0.26.0** |
-| Exchange linear static TXT models between SCAD Office and LIRA-SAPR. Compare applications, forces and moments by case. | Build all-quad slab plans and connected models. Run a 1,000-plan geometry benchmark, grade local refinements, check moment convergence, move transitions away from supports, smooth skew wings with a cross field, grade opening corners and refine selected zones using solved LIRA plate moments. Inspect boundary and bearing cells, audit loads and compare result changes. |
+| **Available · Preview 0.1.0** | **Source preview 0.27.0** |
+| Exchange linear static TXT models between SCAD Office and LIRA-SAPR. Compare applications, forces and moments by case. | Build all-quad slab plans and connected models. Run a 1,000-plan geometry benchmark, grade local refinements, check moment convergence, move transitions away from supports, compare wing layouts and align them with a cross field, grade opening corners and refine selected zones using solved LIRA plate moments. Inspect boundary and bearing cells, audit loads and compare result changes. |
 | **[Download Converter for Windows](https://github.com/freeCADelka/scad_lira/raw/refs/heads/main/downloads/ScadLira-windows-x64.zip)** · [Guide](tools/converter/) | **[Download Smart Mesher 0.22 for Windows](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip)** · [Guide](tools/smart-mesher/) |
 
 ### Get started

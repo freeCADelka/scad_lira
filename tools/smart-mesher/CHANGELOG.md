@@ -1,5 +1,14 @@
 # Smart Mesher changes
 
+## 0.27.0 · Experimental preview
+
+Compare alternative wing layouts and smooth the core interface. Keep straight boundary
+nodes on their edges and log candidate scores at two precisions. Add a paired benchmark
+comparison script. Across two seeds, severe primary cells fell from 300 to zero.
+[Results and local regressions](README.md#projecting-wings-in-027) include 11 refusals
+and 100 stopped wing refinement studies. Windows checks passed with
+`tools\smart-mesher\build.cmd test` (549) and `test.cmd` (39).
+
 ## 0.26.0 · Experimental preview
 
 Add the [1,000-plan geometry benchmark](README.md#geometry-benchmark-in-026)

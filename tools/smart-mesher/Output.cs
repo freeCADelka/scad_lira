@@ -144,6 +144,7 @@ namespace SmartMesher
                 Archive(g,tmp,Dialect.Lira);
                 Archive(g,tmp,Dialect.Scad);
                 if(g.Field!=null)g.Field.Write(tmp);
+                if(g.WingTrials!=null)File.WriteAllLines(Path.Combine(tmp,"wing-options.csv"),g.WingTrials);
                 if(g.Input.Paved!=null && g.Input.Paved.HasFaces)g.Input.Paved.InspectFaces(g,null,tmp,true);
                 SolvedMesh.Record(g,tmp);
                 if(g.Input.Recipe!=null) File.WriteAllText(Path.Combine(tmp,"source.mesh"),g.Input.Recipe);
