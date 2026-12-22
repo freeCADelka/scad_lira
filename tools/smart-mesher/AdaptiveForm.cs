@@ -73,7 +73,11 @@ namespace SmartMesher
             };
             layout.SetBounds(244,408,540,31);Controls.Add(layout);
             Hint();
-            info.ForeColor=Output.Ink;info.SetBounds(24,450,760,131);Controls.Add(info);
+            info.ForeColor=Output.Ink;info.SetBounds(24,450,760,82);Controls.Add(info);
+            var suite=new Button{Name="Benchmark",Text=Ui.T("Mesh benchmark · 1,000 plans…")};
+            suite.SetBounds(24,536,760,40);Controls.Add(suite);
+            suite.Click+=delegate{using(var dialog=new BenchmarkForm())dialog.ShowDialog(this);};
+            run.EnabledChanged+=delegate{suite.Enabled=run.Enabled;};
             run.Text=Ui.T("Refine and export");run.BackColor=Output.Teal;run.ForeColor=Color.White;run.FlatStyle=FlatStyle.Flat;
             run.SetBounds(538,588,246,42);Controls.Add(run);run.Click+=Build;
             view.Text=Ui.T("Open output folder");view.SetBounds(24,588,230,42);view.Enabled=false;Controls.Add(view);

@@ -1,5 +1,15 @@
 # Smart Mesher changes
 
+## 0.26.0 · Experimental preview
+
+Add the [1,000-plan geometry benchmark](README.md#geometry-benchmark-in-026)
+to the adaptive window and CLI. Use six synthetic families, independent
+per-ID seeds, a fixed control partition and separate results for generation
+and graded refinement. Include an optional independent TXT verification
+script. Projecting wings remain a known limitation. No solver or training
+is involved. Windows checks passed with `tools\smart-mesher\build.cmd test`
+(540) and `test.cmd` (39).
+
 ## 0.25.0 · Experimental preview
 
 Add [graded local refinement](README.md#graded-local-convergence-in-025)

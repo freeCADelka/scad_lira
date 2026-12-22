@@ -7,7 +7,7 @@ namespace SmartMesher
 {
     internal sealed partial class Paving
     {
-        List<string> GradeReport(Plan plan,int level)
+        List<string> GradeReport(Plan plan,int level,bool verbose=true)
         {
             var report=new List<string>{"level,coordinates,quads,max_side_ratio,above_1_6,max_adjacent_size_ratio,above_1_5"};
             var rounded=finished.Select(v=>Rounded(World(plan,v))).ToArray();
@@ -32,7 +32,7 @@ namespace SmartMesher
                         if(r>1.5+1e-8)jumps++;
                     }
                 }
-                Console.WriteLine("Grading {0}: {1} long, {2} jumps, maxima {3:F6}/{4:F6}",p==finished?"full":"rounded",elongated,jumps,ratio,growth);
+                if(verbose)Console.WriteLine("Grading {0}: {1} long, {2} jumps, maxima {3:F6}/{4:F6}",p==finished?"full":"rounded",elongated,jumps,ratio,growth);
                 Plan.Check(elongated==0 && jumps==0,"Grading limits exceeded. Check boundary spacing and selected bearings.");
                 report.Add(level+","+(p==finished?"full":"rounded")+","+quads.Count+","+Numbers.F(ratio)+","+elongated+","+Numbers.F(growth)+","+jumps);
             }

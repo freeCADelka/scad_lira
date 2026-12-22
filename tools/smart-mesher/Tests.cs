@@ -196,6 +196,53 @@ namespace SmartMesher
             Ui.Russian=false;
         }
 
+        static void BenchmarkChecks(string root)
+        {
+            var suite=Enumerable.Range(1,1000).Select(i=>new PlanCase(26026,i)).ToArray();
+            Test(suite.Count(c=>c.Holdout)==200 && suite.GroupBy(c=>c.Family)
+                .All(g=>g.Count(c=>c.Holdout)*5==g.Count()),"Stratified one-in-five control sample");
+            Test(suite.GroupBy(c=>c.Family).Select(g=>g.Count()).OrderBy(x=>x)
+                .SequenceEqual(new[]{100,100,200,200,200,200}),"Six benchmark family sizes");
+            Test(suite.Select(c=>string.Join("\n",c.Text.Split('\n').Skip(3))).Distinct().Count()==1000,
+                "Unique local geometry without IDs, frame or material");
+            Test(suite.All(c=>c.Area>0 && c.Length>0 && c.Step>0 && c.Text==new PlanCase(26026,c.Id).Text),
+                "Regenerate all cases independently by ID");
+            Test(suite[0].Text!=new PlanCase(26027,1).Text && suite[999].Text!=new PlanCase(26027,1000).Text,
+                "New seed changes both partitions");
+            Test(Near(suite[0].Area,195) && Near(suite[0].Length,56.2),"Independent rectangle area and length");
+            Reject(()=>new PlanCase(-1,1),"Invalid benchmark");
+            Reject(()=>new PlanCase(0,1001),"Invalid benchmark");
+            Reject(()=>Benchmark.Run(root,0,"all",(x,y)=>{},System.Threading.CancellationToken.None),"new output");
+            Reject(()=>Benchmark.Run(root,0,"missing",(x,y)=>{},System.Threading.CancellationToken.None),"split");
+            foreach(int id in new[]{1,3,6,9,10,805,999})
+            {
+                var c=suite[id-1];
+                var g=Grid.Build(Plan.Parse(c.Text,true),c.Step,false,true,repair:true);
+                Test(Near(c.Area,g.Area) && Near(c.Length,g.Rim) && g.Result.Elements.All(e=>e.Type==44),
+                    "Benchmark geometry in metres "+c.Key);
+                if(id==1)
+                {
+                    var sizes=new List<int>();
+                    Paving.ExerciseStudy(g,(l,mesh,h)=>{
+                        sizes.Add(mesh.Cells.Count);
+                        Test(h.Length==4 && h.All(x=>x>0 && x<1),"Measured physical band sizes L"+l);
+                    });
+                    Test(sizes.Count==3 && sizes[0]<sizes[1] && sizes[1]<sizes[2],"Three graded diagnostic levels");
+                }
+            }
+            foreach(bool russian in new[]{true,false})
+            {
+                Ui.Russian=russian;
+                using(var f=new BenchmarkForm())
+                {
+                    Test(f.Controls.OfType<ComboBox>().Single().Items.Count==3 &&
+                        f.Controls.OfType<NumericUpDown>().Single().Value==26026 &&
+                        f.Text==(russian?"Испытания сетки":"Mesh benchmark"),"Benchmark UI and seed "+f.Text);
+                }
+            }
+            Ui.Russian=false;
+        }
+
         static void StudyChecks(string root)
         {
             double[] h={1,.8,.5};
@@ -1601,6 +1648,7 @@ namespace SmartMesher
                 FootprintChecks(root);
                 FieldChecks(root);
                 StudyChecks(root);
+                BenchmarkChecks(root);
                 var wing=Plan.Load("wings.mesh","plan");
                 var paved=Grid.Build(wing,.3);
                 Test(Near(paved.Area,142.002) && paved.Cells.All(tile=>tile.Area>0 && tile.Scaled>0) &&

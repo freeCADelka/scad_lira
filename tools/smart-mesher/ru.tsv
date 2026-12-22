@@ -483,3 +483,17 @@ No matching rectangular seam around the opening. Use standard refinement.	У п�
 Structured replacement failed the quality checks. Use standard refinement.	Структурированная сетка не прошла проверку качества. Используйте обычное сгущение.
 Too many stiffness IDs for LIRA 2024. Use a smaller mesh.	Слишком много типов жёсткости для ЛИРА 2024. Уменьшите число КЭ.
 Grading limits exceeded. Check boundary spacing and selected bearings.	Превышены пределы вытянутости или перепада размеров КЭ. Проверьте шаг на контуре и выбор опор.
+Mesh benchmark · 1,000 plans…	Испытания сетки · 1 000 планировок…
+Mesh benchmark	Испытания сетки
+Synthetic slab plans	Синтетические планировки плит
+Generate plans and run geometric checks. Allow time and 2 GB of free space for the full suite. No solver runs or training.	Построение и проверка геометрии сеток. Для полной серии потребуется время и около 2 ГБ свободного места. Без расчёта усилий и обучения.
+Seed	Код серии
+All 1,000 plans	Все 1 000 планировок
+Development (800)	Основная выборка (800)
+Holdout (200)	Контрольная выборка (200)
+Test set	Выборка
+Choose folder and run…	Выбрать папку и запустить…
+Stop after active cases	Остановить после текущих
+Choose a parent folder for a new benchmark directory.	Выберите папку, где будет создан каталог испытаний.
+Finished. Unexpected errors: {0}. See summary.md and results.csv.	Завершено. Непредвиденных ошибок — {0}. См. summary.md и results.csv.
+Stopped. Partial results remain in the output folder.	Остановлено. Промежуточные результаты оставлены в папке испытаний.

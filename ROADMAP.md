@@ -9,7 +9,7 @@ Each tool has its own scope and delivery status. **Available** means a downloada
 | Tool | Delivered | Next improvement |
 | --- | --- | --- |
 | [Model Converter](tools/converter/) | Static text exchange and load auditing | Validate with live SCAD exports and expand supported records |
-| [Smart Mesher (source 0.25.0)](tools/smart-mesher/) | All-quad plans and connected models, graded local refinement and moment convergence, transition rerouting, cross-field alignment on skew wings, physical contact outlines, rotated rectangular supports, structured opening rows, interior transition maps, boundary and bearing checks, adaptive refinement, span repair, original-load projection and bearing comparisons | Validate adaptive transfer and repeated LIRA solves, expand contour coverage and improve transitions near supports |
+| [Smart Mesher (source 0.26.0)](tools/smart-mesher/) | 1,000 synthetic test plans, all-quad plans and connected models, graded local refinement and moment convergence, transition rerouting, cross-field alignment on skew wings, physical contact outlines, rotated rectangular supports, structured opening rows, interior transition maps, boundary and bearing checks, adaptive refinement, span repair, original-load projection and bearing comparisons | Improve projecting wings, local resolution at all selected bands and coverage of real models |
 
 ## Planned · Model quality
 

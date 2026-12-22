@@ -41,25 +41,10 @@ namespace SmartMesher
             Paving job=CopyPlate(old);
             transfer.Pin(job);
             var prior=job.Inspect(plan);
-            double step=Math.Sqrt(source.Area/source.Cells.Count);
-            source.Field=new CrossField(source,job.restrained);
-            var shift=new Reroute(job,source);
-            var changes=shift.Clear();
-            Grid grid=new Grid(plan,step,true,new Model());
-            job.Grade(plan,null);
-            job.Finish(grid,job.finished);
+            Grid grid;List<string> changes;
+            PrepareBaseline(old,job,source,plan,out grid,out changes);
             var after=job.Inspect(plan);
-            var score=job.Evaluate(grid,0,0,false);
-            var initial=old.Evaluate(source,0,0,false);
-            // The stricter aspect target can trade a previously accepted
-            // long cell for an angular review. Keep perimeter priority and
-            // bound the trade by the measured improvement and removed fans.
-            int removed=prior.Support-after.Support;
-            int elongated=source.Cells.Count(c=>c.Ratio>1.6);
-            Plan.Check(score.Review[0]<=initial.Review[0] && score.Review[1]<=initial.Review[1]+5*removed &&
-                score.Review.Sum()<=initial.Review.Sum()+elongated && score.Severity.Sum()<=initial.Severity.Sum() &&
-                after.Support<=prior.Support && after.Column<=prior.Column && after.Wall<=prior.Wall,
-                "Clearance checks failed.");
+            var initial=old.Evaluate(source,0,0,false);var score=job.Evaluate(grid,0,0,false);
             Console.WriteLine("Support transitions {0} to {1}. Review {2} to {3}.",prior.Support,after.Support,initial.Review.Sum(),score.Review.Sum());
             if(level>0)
                 job=LocalStep(job,plan,selected,level,ref grid);
@@ -85,6 +70,30 @@ namespace SmartMesher
                     SolvedMesh.Digest(Path.Combine(dir,"loaded.lira.txt")),SolvedMesh.Digest(Path.Combine(dir,"source.mesh"))});
             });
         }
+        static void PrepareBaseline(Paving old,Paving job,Grid source,Plan plan,out Grid grid,out List<string> changes)
+        {
+            var prior=job.Inspect(plan);
+            double step=Math.Sqrt(source.Area/source.Cells.Count);
+            source.Field=new CrossField(source,job.restrained);
+            var shift=new Reroute(job,source);
+            changes=shift.Clear();
+            grid=new Grid(plan,step,true,new Model());
+            job.Grade(plan,null);
+            job.Finish(grid,job.finished);
+            var after=job.Inspect(plan);
+            var score=job.Evaluate(grid,0,0,false);
+            var initial=old.Evaluate(source,0,0,false);
+            // The stricter aspect target can trade a previously accepted
+            // long cell for an angular review. Keep perimeter priority and
+            // bound the trade by the measured improvement and removed fans.
+            int removed=prior.Support-after.Support;
+            int elongated=source.Cells.Count(c=>c.Ratio>1.6);
+            Plan.Check(score.Review[0]<=initial.Review[0] && score.Review[1]<=initial.Review[1]+5*removed &&
+                score.Review.Sum()<=initial.Review.Sum()+elongated && score.Severity.Sum()<=initial.Severity.Sum() &&
+                after.Support<=prior.Support && after.Column<=prior.Column && after.Wall<=prior.Wall,
+                "Clearance checks failed.");
+        }
+
         static Paving LocalStep(Paving old,Plan plan,int[] selected,int level,ref Grid grid)
         {
             // Opposite edges must receive the same number of subdivisions.

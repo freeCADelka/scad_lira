@@ -2,9 +2,38 @@
 
 # Smart Mesher
 
-**Experimental preview 0.25.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.26.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 517 automated checks, including adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 540 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Geometry benchmark in 0.26
+
+Open **Adaptive mesh → Mesh benchmark**. Choose a seed and partition, then a parent folder. Run locally with up to six workers. Allow about 2 GB of disk space. Cancel between cases. Partial results stay on disk. A completed run has `summary.md`.
+
+```text
+smart-mesher.exe benchmark NewRun 26026 all
+smart-mesher.exe benchmark NewDev 26026 development
+smart-mesher.exe benchmark NewControl 26026 holdout
+```
+
+Suite v1 uses integer seeds from 0 to 1,000,000 (default 26026) and a separate .NET Framework random stream for each ID. IDs 0001–0800 are development plans. IDs 0801–1000 are a fixed 20% holdout within each family, including H and comb outlines, additional holes and steeper edges. Keep this split fixed for regression comparisons. Once inspected, use a fresh seed and independently sourced plans for future blind testing. No user models, network, solver processes or model training are involved.
+
+| Family | Count | Features |
+|---|---:|---|
+| Rectangle | 100 | Point, line and intersecting bearing bands |
+| Returns | 200 | L, U, T, Z, H and comb plans |
+| Skew | 200 | Ridges, valleys, skew quadrilaterals and projecting wings |
+| Openings | 200 | Multiple shafts, recessed edges and courtyards |
+| Supports | 200 | Offset grids, crossing walls, fitted columns and rotated piers |
+| Combined | 100 | Recesses, sloping returns, multiple voids and guides |
+
+Read inputs from `plans/ID.mesh`. Coordinates and step are in metres, angles in degrees. Use the step in `results.csv` with local grading and auto direction for polygon plans. The contour inputs contain the cross-field flag. Primary geometry is exported in `meshes/ID.txt` as LIRA TXT for inspection only. These unrestrained slabs have no loads. Rows are appended in completion order. Join by ID. Rim and support flags may overlap.
+
+- **CLEAN** has no primary shape flags. **REVIEW** has flags but no severe cells. **SEVERE** means an angle below 59.99° or above 120.01°, or a longest-to-shortest side ratio above 2.5. Primary flags use full precision. **REJECTED** is an input, build or validation refusal. **ERROR** is an unexpected failure (CLI exit 3). Check the stage and reason.
+- The 200 cases using bearing bands also exercise the three-level geometry path from the previous release, without transfer or analysis. Inspect available exports under `levels/ID-Ln.txt`. **REFINED** requires more cells and at least a 5% drop in effective size at every band on each step. **INSUFFICIENT** misses that test. **STOPPED** fails a study guard. **NA** is outside this profile. Band sizes in columns h0_m through h2_m follow input order. Passing these checks says nothing about force convergence.
+- An optional independent check from the source repository uses Python 3, NumPy and Shapely 2. Run `python scripts/verify_benchmark.py NewRun` once. It reads the saved geometry, checks the domain, directed edge pairing, boundary and holes, area, elevation, corner orientation, cell counts and shape metrics, and writes `independent.csv`. An OK row means geometry checks and reported severe counts agree. Severe cells are still listed.
+
+**Seed 26026, Windows x64.** 996 primary exports, 821 clean, 136 review, 39 severe and 4 rejected at the polygon slope limit. All 39 severe cases were projecting wings. Of 200 band studies, 107 met both local resolution steps, 43 had insufficient refinement and all 50 wing studies stopped at the clearance checks. These are synthetic geometry regressions, with deliberately challenging cases. They do not measure accuracy or success rates on real buildings.
 
 ### Graded local convergence in 0.25
 
@@ -213,7 +242,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.25.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.26.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
