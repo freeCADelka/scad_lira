@@ -78,8 +78,17 @@ namespace SmartMesher
             V[] bend;
             if(job.Bend(out bend))
             {
-                job.nodes.Clear();job.lookup.Clear();job.quads.Clear();
-                job.BendRows(bend,step);
+                if(job.ContinuousRows())
+                {
+                    job.bent=true;
+                    try{job.GradeReport(plan,0,false);}
+                    catch(InvalidDataException){job.BentGrade();}
+                }
+                else
+                {
+                    job.nodes.Clear();job.lookup.Clear();job.quads.Clear();
+                    job.BendRows(bend,step);
+                }
                 changes=new List<string>{"node,local_transitions_before,local_transitions_after,bearing_checks_before,bearing_checks_after,span_checks_before,span_checks_after"};
                 grid.Result.Notes.Add("Wing study baseline rebuilt with continuous rows through both bends.");
             }
@@ -106,7 +115,10 @@ namespace SmartMesher
 
         static Paving LocalStep(Paving old,Plan plan,int[] selected,int level,ref Grid grid)
         {
-            if(!old.bent)return SplitRows(old,plan,selected,level==1?.13:.41,ref grid);
+            // Keep the bent-strip search. Other plans need enough paths for
+            // isolated point bearings, even when longer wall bands dominate.
+            double[] first=old.bent?new[]{.16,.20,.24,.28,.32}:new[]{.18,.22,.26,.30,.34,.38};
+            double[] second=old.bent?new[]{.47,.54,.62,.71,.82,.92}:new[]{.52,.60,.68,.76,.84,.92,1.0};
             // Both levels start with the same baseline. Reproduce L1 when
             // building L2 in a separate process, including its local sizes.
             var baseline=grid;
@@ -115,7 +127,7 @@ namespace SmartMesher
             for(int stage=1;stage<=level;stage++)
             {
                 string reason=null;
-                foreach(double portion in stage==1?new[]{.16,.20,.24,.28,.32}:new[]{.47,.54,.62,.71,.82,.92})
+                foreach(double portion in stage==1?first:second)
                 {
                     Grid trial=baseline;
                     try
@@ -126,7 +138,7 @@ namespace SmartMesher
                         double[] sizes=next.BandSizes(selected);
                         Plan.Check(next.quads.Count>last.quads.Count &&
                             sizes.Zip(target,(s,t)=>s<=t*.95).All(ok=>ok),"Insufficient resolution at a selected bearing.");
-                        trial.Result.Notes.Add("Wing refinement. Fraction of selected paths requested = "+Numbers.F(portion)+". Effective step by selected bearing (m) = "+string.Join(", ",sizes.Select(Numbers.F))+".");
+                        trial.Result.Notes.Add("Local refinement. Fraction of selected paths requested = "+Numbers.F(portion)+". Effective step by selected bearing (m) = "+string.Join(", ",sizes.Select(Numbers.F))+".");
                         target=sizes;last=next;grid=trial;reason=null;
                         break;
                     }

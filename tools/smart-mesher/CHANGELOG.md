@@ -1,5 +1,13 @@
 # Smart Mesher changes
 
+## 0.29.0 · Experimental preview
+
+Search for sufficient refinement at every selected bearing, rank structured
+rows in the primary wing search and rebuild eligible obtuse corners with
+three blocks. All 400 grading studies passed across two repeated suites.
+Five severe corners were repaired and four acute corners remain flagged.
+Review solver peaks separately after changing the local grid.
+
 ## 0.28.0 · Experimental preview
 
 Add adaptive graded rows through six-sided bent wings, a fallback for rotated

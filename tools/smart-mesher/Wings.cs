@@ -10,6 +10,7 @@ namespace SmartMesher
     {
         bool blocks,smoothWing,splitCorners,alongSeam;
         double pitchScale=1,edgeLimit;
+        bool cornerFan;
         // The pentagon A-B-C-D-E has seam A-B. Split the long side E-D
         // at F. Three patches meet at O with the same node count on each
         // shared row. Keep every actual seam station from the core.
@@ -99,7 +100,7 @@ namespace SmartMesher
                         double gap=pass==75?4:pass==155?1.5:.1;
                         if(m.Min<75-gap || m.Max>105+gap)relaxed.Add(q);
                     }
-                    double bound=edgeLimit==0 && pass<400 && !relaxed.Contains(q)?(protect?14.6:14.8)*Math.PI/180:(bent || edgeLimit>0?29.4*Math.PI/180:Math.PI/6);
+                    double bound=edgeLimit==0 && pass<400 && !relaxed.Contains(q)?(protect?14.6:14.8)*Math.PI/180:(bent || edgeLimit>0 && !cornerFan?29.4*Math.PI/180:Math.PI/6);
                     double hi=0,lo=double.MaxValue;int big=0,small=0;
                     for(int t=0;t<4;t++)
                     {
@@ -145,14 +146,14 @@ namespace SmartMesher
             Grid best=null;int[] bestScore=null;string winner=null,failure=null;
             var rows=new List<string>();
             string[] names={"edge","corner","edge-plus38","edge-minus38","edge-plus65","denser","wider",
-                "seam-plus22","seam-plus15","seam-minus15","seam-minus18","three-block","plain",
+                "seam-plus22","seam-plus15","seam-minus15","seam-minus18","three-block","plain","structured",
                 "fine-minus32","fine-plus42","wide-plus65","wide-minus32"};
-            double[] phases={0,0,.38,-.38,.65,0,0,.22,.15,-.15,-.18,.5,0,-.32,.42,.65,-.32};
-            double[] scales={1,1,1,1,1,.91,1.1,1,1,1,1,1,1,.9,.9,1.1,1.1};
+            double[] phases={0,0,.38,-.38,.65,0,0,.22,.15,-.15,-.18,.5,0,0,-.32,.42,.65,-.32};
+            double[] scales={1,1,1,1,1,.91,1.1,1,1,1,1,1,1,1,.9,.9,1.1,1.1};
             for(int pass=0;pass<names.Length;pass++)
             {
                 // Reserve four additional seam layouts for unresolved distortions.
-                if(pass>=13 && best!=null && bestScore[0]==0)break;
+                if(pass>=14 && best!=null && bestScore[0]==0)break;
                 var job=new Paving{outer=outer,hole=hole,h=g.Step,phase=phases[pass],blocks=pass==11,
                     alongSeam=pass>=7 && pass!=12,pitchScale=scales[pass],smoothWing=pass!=12,
                     splitCorners=pass>0 && pass!=12};
@@ -160,9 +161,20 @@ namespace SmartMesher
                 var trial=new Grid(g.Input,g.Step,true,new Model());
                 try
                 {
-                    job.Core();
-                    job.Finish(trial);
-                    if(job.caps.Count==0)return trial;
+                    if(pass==13)
+                    {
+                        V[] bend;
+                        if(!job.Bend(out bend))continue;
+                        job.BendRows(bend,g.Step);
+                        job.Finish(trial,job.finished);
+                        job.GradeReport(g.Input,0,false);
+                    }
+                    else
+                    {
+                        job.Core();
+                        job.Finish(trial);
+                        if(job.caps.Count==0)return trial;
+                    }
                     var grade=job.Evaluate(trial,0,0,false);
                     var rank=new[]{grade.Severity.Sum(),grade.Severity[0],grade.Severity[1],
                         8*grade.Review[0]+5*grade.Review[1]+grade.Review.Sum(),grade.Review[0],grade.Review.Sum(),trial.Cells.Count};
@@ -174,7 +186,7 @@ namespace SmartMesher
                 }
                 catch(InvalidDataException ex)
                 {
-                    if(job.caps.Count==0)throw;
+                    if(pass!=13 && job.caps.Count==0)throw;
                     rows.Add(names[pass]+",invalid,,,,,,,");
                     if(failure==null)failure=ex.Message;
                 }

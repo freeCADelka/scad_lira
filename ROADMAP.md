@@ -9,7 +9,7 @@ Each tool has its own scope and delivery status. **Available** means a downloada
 | Tool | Delivered | Next improvement |
 | --- | --- | --- |
 | [Model Converter](tools/converter/) | Static text exchange and load auditing | Validate with live SCAD exports and expand supported records |
-| [Smart Mesher (source 0.28.0)](tools/smart-mesher/) | Adaptive wing grading, steep corner review, automatic wing layout selection, paired 1,000-plan benchmarks, all-quad plans and connected models, graded local refinement and moment convergence, transition rerouting, cross-field alignment on skew wings, physical contact outlines, rotated rectangular supports, structured opening rows, interior transition maps, boundary and bearing checks, adaptive refinement, span repair, original-load projection and bearing comparisons | Improve obtuse corner layouts, protected-zone consistency, local resolution at all selected bands and coverage of real models |
+| [Smart Mesher (source 0.29.0)](tools/smart-mesher/) | Adaptive wing grading, steep corner review, automatic wing layout selection, paired 1,000-plan benchmarks, all-quad plans and connected models, graded local refinement and moment convergence, transition rerouting, cross-field alignment on skew wings, physical contact outlines, rotated rectangular supports, structured opening rows, interior transition maps, boundary and bearing checks, adaptive refinement, span repair, original-load projection and bearing comparisons | Investigate shear sensitivity, acute corners and coverage of real models |
 
 ## Planned · Model quality
 

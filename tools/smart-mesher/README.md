@@ -2,9 +2,26 @@
 
 # Smart Mesher
 
-**Experimental preview 0.28.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.29.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 565 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 571 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Bearing resolution, corner blocks and automatic wings in 0.29
+
+**Acceptance criteria.** Preserve the input plan, shrink the effective step in every selected bearing by at least 5% at each of two stages, and reduce severe cells without relaxing any quality limits. Steps are in metres. The shape and growth tests are geometric. They do not establish convergence of moments or transverse shear.
+
+- **Bearing studies.** For plans outside the bent-strip path, try 18–38% of selected paths at L1 and 52–100% at L2. Each trial starts from L0 and must improve on the preceding accepted level at every selected band. If the search is exhausted, the study stops. More rows can change the loading interpolation and the peaks outside the requested bands.
+- **Steep polygons.** For one eligible obtuse corner on a single unloaded plate without holes, replace a support-free patch with three conforming blocks. Remove one boundary station per straight leg and keep both interior interfaces fixed. Retain the old patch if shape, contour, precision or quality checks fail. Acute physical corners remain flagged. No input vertex is cut off.
+- **Automatic layout.** The primary wing search now scores a continuous-row mesh alongside the existing candidates, including the rounded mesh. It can reuse graded rows at L0. This option is restricted to eligible six-sided strips without holes, fitted faces or pinned plate nodes. Cross-field alignment can fall back to the graded layout.
+
+| Suite v1 | Version | Built | Clean | Review only | Severe plans | Grading passed | Insufficient |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 26026 | 0.28 | 1,000 | 821 | 175 | 4 | 157 | 43 |
+| 26026 | 0.29 | 1,000 | 821 | 177 | 2 | 200 | 0 |
+| 982933 | 0.28 | 1,000 | 826 | 169 | 5 | 162 | 38 |
+| 982933 | 0.29 | 1,000 | 826 | 172 | 2 | 200 | 0 |
+
+Repeat the [paired benchmark checks](#projecting-wings-in-027) using the same two seeds and suite v1. The 100 eligible wings selected continuous rows. Their primary review cell count fell from 6,576 to 572. Across all plans the perimeter review count fell from 3,462 to 2,669 and the support review count from 782 to 705. All five obtuse cases passed the severity screen. Four acute corners remain severe. Both suites have already informed development. They are regression sets, not fresh validation data. No structural solver runs are included in these counts.
 
 ### Adaptive wing grading and steep corners in 0.28
 
@@ -299,7 +316,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.28.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.29.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

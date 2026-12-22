@@ -75,6 +75,7 @@ namespace SmartMesher
         public Paving.CrossField Field;
         public List<string> WingTrials;
         public string WingStrategy;
+        public bool CornerBlocks;
         // A signed index addresses one original strip across all connected levels.
         internal int Strip(double coordinate,bool alongU)
         {
@@ -126,7 +127,7 @@ namespace SmartMesher
             Plan.Check(!repair || !p.Members.Stacked,"Perimeter repair is unavailable for nested wall rows.");
             var grid=BuildCore(p,h,refine,local,revision,null);
             if(revision==3)grid=Junctions.Improve(grid);
-            if(!repair)return grid;
+            if(!repair)return Paving.Reblock(grid);
             var prior=new Priority(grid);
             try
             {
@@ -141,12 +142,13 @@ namespace SmartMesher
                     grid.VerifyResult();
                     Perimeter.Verify(prior,new Priority(grid));
                 }
-                return grid;
+                return Paving.Reblock(grid);
             }
             catch(InvalidDataException ex)
             {
                 // Restore the previously validated model, including its load audit.
                 grid=Build(p,h,refine,local,gradeTips,junctions,false);
+                if(grid.CornerBlocks)return grid;
                 foreach(var f in grid.Floors)
                 {
                     f.Repair=new Perimeter(f,f.ids);

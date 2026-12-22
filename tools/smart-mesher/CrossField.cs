@@ -280,6 +280,13 @@ namespace SmartMesher
                         else Array.Copy(saved,p,p.Length);
                     }
                 }
+                if(source.WingStrategy=="structured")
+                {
+                    // Alignment must leave the structured mesh usable as L0.
+                    mesh.finished=p;
+                    try{mesh.GradeReport(plan,0,false);}
+                    catch(InvalidDataException){Array.Copy(start,p,p.Length);best=before;}
+                }
                 int changed=Enumerable.Range(0,p.Length).Count(i=>(start[i]-p[i]).Len>1e-9);
                 for(int i=0;i<p.Length;i++)rounded[i]=Rounded(World(plan,p[i]));
                 for(int k=0;k<q.Length;k++)

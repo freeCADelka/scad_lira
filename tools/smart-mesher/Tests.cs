@@ -239,6 +239,15 @@ namespace SmartMesher
                         "Recover the rotated face without suppressing validation "+c.Key);
                     g.Input.Paved.InspectFaces(g,null,null,true);
                 }
+                else if(c.Shape=="ridge")
+                {
+                    Test(g.CornerBlocks && severe.Length==0 && g.Cells.Where(q=>q.Support).All(q=>q.MinAngle>89.9999),
+                        "Three blocks at an obtuse corner preserve orthogonal supports");
+                    var target=Path.Combine(root,"corner-blocks");
+                    Output.Export(g,target);
+                    Test(File.ReadAllLines(Path.Combine(target,"corners.csv")).Length==7 &&
+                        Near(EdgeRun.Scan(g).Sum(r=>r.Length),c.Length),"Rebuilt corner inspection and perimeter");
+                }
                 else Test(severe.Length==1 && severe[0].Border && !severe[0].Support &&
                     g.Result.Notes.Any(n=>n.Contains("Review steep contour corner")) &&
                     g.Cells.Where(q=>q.Support).All(q=>q.MinAngle>89.9999),"Isolate a steep physical corner "+c.Key);
@@ -246,6 +255,8 @@ namespace SmartMesher
             Reject(()=>Plan.Parse("plate 1000 .2 .3\npolygon 0 0 10 0 10 6 8 8 0 6"),"40 degrees");
             var wing=new PlanCase(26026,5);
             var input=Grid.Build(Plan.Parse(wing.Text,true),wing.Step);
+            Test(input.WingStrategy=="structured" && input.WingTrials.Any(r=>r.Contains(",plain,valid,")),
+                "Score both the original and the continuous layout at initial generation");
             int count=0,last=0;
             double[] previous=null;
             Paving.ExerciseStudy(input,(level,mesh,sizes)=>{
@@ -256,6 +267,15 @@ namespace SmartMesher
                 previous=sizes;last=mesh.Cells.Count;
             });
             Test(count==3,"Complete wing series");
+            foreach(var other in new[]{new PlanCase(26026,1),new PlanCase(982933,15)})
+            {
+                var test=Grid.Build(Plan.Parse(other.Text,true),other.Step);
+                double[] h=null;
+                Paving.ExerciseStudy(test,(level,mesh,sizes)=>{
+                    if(h!=null)Test(sizes.Zip(h,(a,b)=>a<=b*.95).All(ok=>ok),"Adaptive strip coverage "+other.Key+" L"+level);
+                    h=sizes;
+                });
+            }
             var source=Path.Combine(root,"wing-source");
             Output.Export(input,source);
             string path=Path.Combine(source,"mesh.lira.txt"),solver=Path.Combine(source,"solver.txt");

@@ -88,6 +88,12 @@ namespace SmartMesher
             finished=nodes.ToArray();
             BentGrade();
         }
+        bool ContinuousRows()
+        {
+            var degree=new int[nodes.Count];
+            foreach(var q in quads)foreach(int i in q)degree[i]++;
+            return degree.Count(d=>d==1)==4 && degree.All(d=>d==1 || d==2 || d==4);
+        }
         bool bent;
         void BentGrade()
         {
