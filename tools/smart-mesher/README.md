@@ -2,9 +2,31 @@
 
 # Smart Mesher
 
-**Experimental preview 0.27.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.28.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 549 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 565 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Adaptive wing grading and steep corners in 0.28
+
+**Goal.** Recover previously unsupported geometry without changing the source polygons, bearing coordinates or quality categories. Run a three-level resolution study on skew wings. A completed export can carry severe warnings. Review individual cells before any analysis.
+
+Open **Adaptive mesh → Local convergence** or run the [study-level commands](#graded-local-convergence-in-025). The primary mesh remains separate. For a six-vertex bent strip with a horizontal base, two vertical returns and three oblique edges, the study can rebuild the baseline without interior fans. The plan must have no opening, fitted faces or pinned plate nodes. Other supported inputs use the earlier grading path. The new path uses only geometry and selected bearing IDs. It does not use solved moments to determine the local step.
+
+- **L0** creates continuous quadrilateral rows using discrete harmonic smoothing. Corners stay fixed. Other boundary stations can move along the straight segments. The baseline uses the original plate area and primary cell count to set the characteristic size, preserving the contour while replacing connectivity. Check the actual spacing at both ends of a bend. Large cells can remain outside the selected bands.
+- **L1 and L2** trace opposite-edge paths intersecting selected bands. Trial fractions range from 16% to 32% at L1 and from 47% to 92% at L2. Each trial starts from L0. L2 reproduces the accepted L1 step for comparison. Reject a trial if it fails the shape, grading or transition checks, or if any selected band misses a 5% decrease from the preceding level. Effective size is the average of the square root of cell area weighted by cell overlap with the band. Continuous rows and smoothing can affect unselected spans.
+- **Steep polygon runs.** For segmented inclined runs up to 40° from local U, redistribute interior nodes with the boundary and support cells fixed. The preliminary sizing pass allows more variation within the mapped band. Final mesh checks still apply. The previous minimum-angle rejection now has one explicit exception for fixed boundary corners. A physical angle from 50° to 60° can be exported for inspection. A corner over 120° can also remain in one cell. The 59.99–120.01° severity screen remains unchanged. See the element IDs in `report.md` and inspect the shape in `quality.csv`.
+- **Rotated faces.** A failed first fit can retry with a finer step and a flexible transition around the fixed faces. Positive corners, fitted face and axis coverage, and rounded-coordinate checks remain mandatory.
+
+| Suite v1 | Version | Primary meshes | Refused | Severe Q4 | Grading passed | Insufficient | Stopped |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 26026 | 0.27 | 996 | 4 | 0 | 107 | 43 | 50 |
+| 26026 | 0.28 | 1,000 | 0 | 4 | 157 | 43 | 0 |
+| 982933 | 0.27 | 993 | 7 | 0 | 112 | 38 | 50 |
+| 982933 | 0.28 | 1,000 | 0 | 5 | 162 | 38 | 0 |
+
+All 1,989 shared primary cases retained the same shape metrics and counts. Of the 11 additional exports, two fitted plans had no severe cells. Nine slopes had one severe corner each, including four acute and five obtuse corners. All 100 previous wing stops passed both steps across 334 bands. Median L0 to L2 step reduction was 31.3%. The 81 remaining insufficient studies were outside the new wing path. These figures describe the two previously inspected synthetic sets. They do not measure solver accuracy.
+
+After the [paired benchmark checks](#projecting-wings-in-027), run `python scripts/verify_wings.py After` on each 0.28 folder. The optional verifier independently clips exported cells against the input bands, compares the measured sizes to the reported values and checks adjacent growth in full and rounded coordinates. See `wing-audit.csv`, with one row per level. Paired CSV files now include all three level counts and the sizes by bearing in metres.
 
 ### Projecting wings in 0.27
 
@@ -71,6 +93,8 @@ Read inputs from `plans/ID.mesh`. Coordinates and step are in metres, angles in 
 ### Graded local convergence in 0.25
 
 Open **Adaptive mesh → Local convergence**. Use a contour plan with `bearing` records, a matching plate mesh and its LIRA solver TXT. Use the same property and reference case as in the adaptive window. Where available, supply the original force deck to avoid repeated interpolation. Enter one-based bearing numbers in plan order, separated by commas. Choose an empty folder and prepare the three levels. The study uses the transfer profile for separate horizontal Q4 plates, vertical nodal forces, restraints and optional uniform-area vertical springs. Fitted-face plans are outside this mode.
+
+For the new bent-strip profile, follow the [0.28 grading rules](#adaptive-wing-grading-and-steep-corners-in-028) for steps 1 and 2. Steps 3 and 4 apply to both profiles.
 
 1. **L0** first tries to clear irregular vertices from bearing bands. A five-cell fan can use progressive relaxation of one soft constraint at a time. The grade pass keeps the original boundary vertices, connectivity and restraints. It may redistribute interior nodes beyond the selected bearings to repair inherited long cells. A successful shift does not remove a fan from the mesh. Inspect final locations in `transitions.csv`. The local counts in `clearance.csv` precede grading.
 2. **L1 and L2** start independently from L0. Choose 13% and 41% (rounded up) of the opposing-edge paths touching the requested zones. Rank by local coverage and penalize adjacent cuts. The paths may extend to the boundary to keep complete quad edges. Redistribute nodes within six edge rings of actual cuts, permit tangential motion along straight boundary segments, preserve corners and restraints, and project size, aspect and angle constraints. A local target does not guarantee local-only changes or sufficient refinement. The 120,000-cell and LIRA material limits still apply.
@@ -275,7 +299,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.27.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.28.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
@@ -295,7 +319,7 @@ The pentagon and its wall are rotated 36.87° inside a drawing frame already rot
 
 ### How the axes are selected
 
-For a `polygon`, the program tests axes derived from edge bearings and the two drawing axes. A compatible sweep needs parallel returns along V. Each other edge must stay within 30° of U. The program favors lower skew, then a longer total projection along U, then a smaller rotation. Walls must align with the selected axes. An axis-aligned rectangular opening or column footprint restricts the choices to the drawing axes or a quarter turn. The program checks transformed coordinates against the supplied vertices and keeps the original text in `source.mesh`. `slab` and `outline` keep the supplied axes. The existing polygon and clearance limits still apply.
+For a `polygon`, the program tests axes derived from edge bearings and the two drawing axes. A compatible sweep needs parallel returns along V. Other edges must stay within 30° of U, extended to 40° on segmented runs. The program favors lower skew, then a longer total projection along U, then a smaller rotation. Walls must align with the selected axes. An axis-aligned rectangular opening or column footprint restricts the choices to the drawing axes or a quarter turn. The program checks transformed coordinates against the supplied vertices and keeps the original text in `source.mesh`. `slab` and `outline` keep the supplied axes. The existing polygon and clearance limits still apply.
 
 The corner pass works on mapped `polygon` and `outline` plans with remaining perimeter warnings. It tests joint movements of nearby interior nodes to change row directions around corners and slope changes. Trials keep the exterior and opening vertices, support cells, prior local patches and element connectivity fixed. The program rejects new flagged cells, inverted corners and excessive edge lengths. It compares the count of flagged boundary cells first, then span flags and shape error. Individual flagged span cells can become less regular within the angular and edge limits. A fixed corner angle may keep a warning even when both adjoining runs improve.
 
@@ -430,7 +454,7 @@ wall 3 3 3 9
 column 6 6 0.6 0.6
 ```
 
-Use one of `polygon`, `outline` or `slab`. The polygon accepts simple orthogonal contours including C and U shapes. Use 4–512 vertices and merge consecutive vertical edges in the selected frame. Between vertical edges, U must change monotonically. Each segment may slope up to 30° from local U. Each inclined run needs its own non-overlapping V interval clear of other runs, guides and openings, plus space for a transition. Rectangular openings must be internal. The sweep rejects crossings and checks final area and total boundary length against the original vertices. Curves and unrestricted oblique polygons are outside this version.
+Use one of `polygon`, `outline` or `slab`. The polygon accepts simple orthogonal contours including C and U shapes. Use 4–512 vertices and merge consecutive vertical edges in the selected frame. Between vertical edges, U must change monotonically. Single-segment runs may slope up to 30° from local U, multi-segment runs up to 40°. Each inclined run needs its own non-overlapping V interval clear of other runs, guides and openings, plus space for a transition. Rectangular openings must be internal. The sweep rejects crossings and checks final area and total boundary length against the original vertices. Curves and unrestricted oblique polygons are outside this version.
 
 #### Legacy outline
 
@@ -519,7 +543,7 @@ In `patches.csv`, `wall_tip` rows use the tip coordinates. The signed shift is p
 
 Outside nested subdivision, **Extra refinement at supports** is automatic for multiple levels. In the desktop app it starts enabled. For single-level command-line jobs, add `--refine` to enable it. For guides using full strips, where space permits, the initial two offsets from a guide are 0.45 and 1.05 times the target spacing. Contact strips target at most half the requested spacing. Enhanced mode requires right angles at contacts within 0.00001° and targets edge ratios up to 1.55 in critical strips and 2.0 in the span. These are inspection settings. Narrow clearances may require a smaller target or a different layout.
 
-The edge ratio for an oblique cell is its longest edge divided by its shortest. The scaled corner Jacobian is the signed sine of the corner angle. Cell orientation is checked before computing the minimum. The software marks angles under 75° for review and rejects angles below 60°, ratios above 2.5 in the span, or ratios above 1.8 at contacts, wall panels or boundaries. These thresholds guide mesh inspection and do not certify a design.
+The edge ratio for an oblique cell is its longest edge divided by its shortest. The scaled corner Jacobian is the signed sine of the corner angle. Cell orientation is checked before computing the minimum. The software marks angles under 75° for review and rejects angles below 60° (except for the flagged physical corners described in 0.28), ratios above 2.5 in the span, or ratios above 1.8 at contacts, wall panels or boundaries. These thresholds guide mesh inspection and do not certify a design.
 
 The generator partitions the plan at all feature coordinates, inserts offset stations near supports where space allows and subdivides the strips. Adjacent strip widths are smoothed. The grid shares nodes across tile boundaries. Since grid lines extend across the plan, a narrow gap may increase the cell count far from a support. The tool does not move guides to hide a short gap.
 

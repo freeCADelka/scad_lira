@@ -74,11 +74,21 @@ namespace SmartMesher
         {
             var prior=job.Inspect(plan);
             double step=Math.Sqrt(source.Area/source.Cells.Count);
-            source.Field=new CrossField(source,job.restrained);
-            var shift=new Reroute(job,source);
-            changes=shift.Clear();
             grid=new Grid(plan,step,true,new Model());
-            job.Grade(plan,null);
+            V[] bend;
+            if(job.Bend(out bend))
+            {
+                job.nodes.Clear();job.lookup.Clear();job.quads.Clear();
+                job.BendRows(bend,step);
+                changes=new List<string>{"node,local_transitions_before,local_transitions_after,bearing_checks_before,bearing_checks_after,span_checks_before,span_checks_after"};
+                grid.Result.Notes.Add("Wing study baseline rebuilt with continuous rows through both bends.");
+            }
+            else
+            {
+                source.Field=new CrossField(source,job.restrained);
+                changes=new Reroute(job,source).Clear();
+                job.Grade(plan,null);
+            }
             job.Finish(grid,job.finished);
             var after=job.Inspect(plan);
             var score=job.Evaluate(grid,0,0,false);
@@ -95,6 +105,44 @@ namespace SmartMesher
         }
 
         static Paving LocalStep(Paving old,Plan plan,int[] selected,int level,ref Grid grid)
+        {
+            if(!old.bent)return SplitRows(old,plan,selected,level==1?.13:.41,ref grid);
+            // Both levels start with the same baseline. Reproduce L1 when
+            // building L2 in a separate process, including its local sizes.
+            var baseline=grid;
+            var last=old;
+            var target=old.BandSizes(selected);
+            for(int stage=1;stage<=level;stage++)
+            {
+                string reason=null;
+                foreach(double portion in stage==1?new[]{.16,.20,.24,.28,.32}:new[]{.47,.54,.62,.71,.82,.92})
+                {
+                    Grid trial=baseline;
+                    try
+                    {
+                        var next=SplitRows(old,plan,selected,portion,ref trial);
+                        next.GradeReport(plan,stage,false);
+                        Plan.Check(next.Evaluate(trial,0,0,false).Severity.Sum()==0,"Severe elements in the study mesh.");
+                        double[] sizes=next.BandSizes(selected);
+                        Plan.Check(next.quads.Count>last.quads.Count &&
+                            sizes.Zip(target,(s,t)=>s<=t*.95).All(ok=>ok),"Insufficient resolution at a selected bearing.");
+                        trial.Result.Notes.Add("Wing refinement. Fraction of selected paths requested = "+Numbers.F(portion)+". Effective step by selected bearing (m) = "+string.Join(", ",sizes.Select(Numbers.F))+".");
+                        target=sizes;last=next;grid=trial;reason=null;
+                        break;
+                    }
+                    catch(InvalidDataException ex){reason=ex.Message;}
+                }
+                Plan.Check(reason==null,reason);
+            }
+            return last;
+        }
+        double[] BandSizes(int[] selected)
+        {
+            var bands=Regions(new int[quads.Count],new double[quads.Count]);
+            Plan.Check(selected.All(i=>bands[i-1].Area>0),"Empty bearing band.");
+            return selected.Select(i=>bands[i-1].Step).ToArray();
+        }
+        static Paving SplitRows(Paving old,Plan plan,int[] selected,double fraction,ref Grid grid)
         {
             // Opposite edges must receive the same number of subdivisions.
             // Trace candidates as complete paths, then grade a sparse subset.
@@ -148,7 +196,7 @@ namespace SmartMesher
                 }).ToList();
             }
             var order=paths.OrderByDescending(path=>path.Count(marks.Contains)/(double)path.Count).ToList();
-            int required=(int)Math.Ceiling(paths.Count*(level==1?.13:.41));
+            int required=(int)Math.Ceiling(paths.Count*fraction);
             // Only neighbours of a newly split strip change their score.
             // Avoid sorting all paths again at every step on a large plate.
             var impacted=new Dictionary<long,List<int>>();
@@ -200,7 +248,8 @@ namespace SmartMesher
             job.CheckEdges();
             var p=job.nodes.ToArray();
             job.finished=p;
-            job.Grade(plan,seeds);
+            if(old.bent)job.BentGrade();
+            else job.Grade(plan,seeds);
             var before=old.Inspect(plan);var after=job.Inspect(plan);
             Plan.Check(after.Support<=before.Support && after.Column<=before.Column && after.Wall<=before.Wall &&
                 after.Rows.Count==before.Rows.Count,"Clearance checks failed.");

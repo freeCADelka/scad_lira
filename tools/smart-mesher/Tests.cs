@@ -224,6 +224,50 @@ namespace SmartMesher
                 "No wing search for a rectangular contour");
         }
 
+        static void BendChecks(string root)
+        {
+            foreach(var c in new[]{new PlanCase(26026,804),new PlanCase(982933,874),
+                new PlanCase(982933,479),new PlanCase(982933,859)})
+            {
+                var g=Grid.Build(Plan.Parse(c.Text,true),c.Step,false,true,repair:true);
+                Test(Near(g.Area,c.Area) && Near(g.Rim,c.Length) &&
+                    g.Cells.All(q=>q.Scaled>0 && q.Ratio<=2.5),"Former refusal, area and orientation "+c.Key);
+                var severe=g.Cells.Where(q=>q.MinAngle<59.99 || q.MaxAngle>120.01).ToArray();
+                if(c.Shape=="footprints")
+                {
+                    Test(severe.Length==0 && g.Result.Notes.Any(n=>n.Contains("Fitted rows rebuilt")),
+                        "Recover the rotated face without suppressing validation "+c.Key);
+                    g.Input.Paved.InspectFaces(g,null,null,true);
+                }
+                else Test(severe.Length==1 && severe[0].Border && !severe[0].Support &&
+                    g.Result.Notes.Any(n=>n.Contains("Review steep contour corner")) &&
+                    g.Cells.Where(q=>q.Support).All(q=>q.MinAngle>89.9999),"Isolate a steep physical corner "+c.Key);
+            }
+            Reject(()=>Plan.Parse("plate 1000 .2 .3\npolygon 0 0 10 0 10 6 8 8 0 6"),"40 degrees");
+            var wing=new PlanCase(26026,5);
+            var input=Grid.Build(Plan.Parse(wing.Text,true),wing.Step);
+            int count=0,last=0;
+            double[] previous=null;
+            Paving.ExerciseStudy(input,(level,mesh,sizes)=>{
+                Test(level==count++ && mesh.Cells.Count>last && Near(mesh.Area,wing.Area) && Near(mesh.Rim,wing.Length) &&
+                    mesh.Cells.All(q=>q.MinAngle>=59.99 && q.MaxAngle<=120.01 && q.Ratio<=1.60000001),
+                    "Conforming graded wing L"+level);
+                if(previous!=null)Test(sizes.Zip(previous,(a,b)=>a<=.95*b).All(x=>x),"Resolution at every bearing L"+level);
+                previous=sizes;last=mesh.Cells.Count;
+            });
+            Test(count==3,"Complete wing series");
+            var source=Path.Combine(root,"wing-source");
+            Output.Export(input,source);
+            string path=Path.Combine(source,"mesh.lira.txt"),solver=Path.Combine(source,"solver.txt");
+            File.WriteAllText(solver,File.ReadAllText(path).Replace("2;5/","2;5/ 5;1/")+
+                "(6/ 55 0 3 1 1/ 152 0 3 2 1/ ) (7/ 1 10/ 2 -7/ )");
+            string dest=Path.Combine(root,"wing-selected");
+            Paving.StudyLevel(new[]{"study-level",Path.Combine(source,"source.mesh"),path,solver,"1","1","1,3","2",dest});
+            var balance=File.ReadAllLines(Path.Combine(dest,"transfer-balance.csv")).Skip(1).Select(a=>a.Split(',')).ToArray();
+            Test(Near(Numbers.D(balance.Single(r=>r[2]=="Fz_tf")[5]),3) &&
+                balance.All(r=>Near(Numbers.D(r[7]),0)),"Wing remapping preserves force and global moments");
+        }
+
         static void BenchmarkChecks(string root)
         {
             var suite=Enumerable.Range(1,1000).Select(i=>new PlanCase(26026,i)).ToArray();
@@ -1678,6 +1722,7 @@ namespace SmartMesher
                 StudyChecks(root);
                 BenchmarkChecks(root);
                 WingChecks(root);
+                BendChecks(root);
                 var wing=Plan.Load("wings.mesh","plan");
                 var paved=Grid.Build(wing,.3);
                 Test(Near(paved.Area,142.002) && paved.Cells.All(tile=>tile.Area>0 && tile.Scaled>0) &&

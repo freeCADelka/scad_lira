@@ -49,7 +49,8 @@ def compare(before, after):
         for suffix, data in (("before", a[k]), ("after", b[k])):
             row.update({f"{f}_{suffix}": data[f] for f in (
                 "status", "quads", "severe", "rounded_severe", "review", "rim_review",
-                "support_review", "min_angle", "max_angle", "max_ratio", "study", "reason"
+                "support_review", "min_angle", "max_angle", "max_ratio", "study", "reason",
+                "L0", "L1", "L2", "h0_m", "h1_m", "h2_m"
             )})
         row["strategy"] = b[k].get("strategy", "")
         row["attempts"] = b[k].get("attempts", "")

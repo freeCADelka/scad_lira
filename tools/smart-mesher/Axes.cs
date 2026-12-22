@@ -52,7 +52,7 @@ namespace SmartMesher
                     double x=points[j]-points[i],y=points[j+1]-points[i+1];
                     double u=Math.Abs(c*x+s*y),v=Math.Abs(c*y-s*x);
                     if(u<=Tol){vertical=true;continue;}
-                    if(v>u*Math.Tan(Math.PI/6)+Tol){valid=false;break;}
+                    if(v>u*Math.Tan(n>=10?40*Math.PI/180:Math.PI/6)+Tol){valid=false;break;}
                     if(v>Tol)result.Skew+=v*v/u;
                     result.Span+=u;
                 }

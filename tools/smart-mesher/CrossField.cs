@@ -300,6 +300,7 @@ namespace SmartMesher
                         "Cross field changed a protected zone.");
                     if(mesh.HasFaces)mesh.InspectFaces(output,null,null,true);
                 }
+                if(output!=source)output.Result.Notes.AddRange(source.Result.Notes);
                 output.Field=this;
                 output.WingTrials=source.WingTrials;output.WingStrategy=source.WingStrategy;
                 if(owner!=null)owner.finished=saved;

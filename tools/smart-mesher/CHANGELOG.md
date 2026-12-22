@@ -1,5 +1,16 @@
 # Smart Mesher changes
 
+## 0.28.0 · Experimental preview
+
+Add adaptive graded rows through six-sided bent wings, a fallback for rotated
+face transitions, and reviewable meshes for segmented slopes up to 40°.
+Keep severe corner flags visible. Both 1,000-plan runs completed. Nine of
+the 11 recovered plans still have one severe corner each. All 100 wing
+studies met the resolution test. See [scope and limitations](README.md#adaptive-wing-grading-and-steep-corners-in-028).
+Windows checks passed with `tools\smart-mesher\build.cmd test` (565) and
+`test.cmd` (39). Python verified 3,200 exports and remeasured 334 wing
+bands on three levels. No solver results were used.
+
 ## 0.27.0 · Experimental preview
 
 Compare alternative wing layouts and smooth the core interface. Keep straight boundary

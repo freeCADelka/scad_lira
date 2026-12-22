@@ -408,6 +408,13 @@ namespace SmartMesher
                     if(env!=null)
                     {
                         env.Factors(x[i],x[i+1],y[j],y[j+1],out scale,out max,out stretch);
+                        if(env is Polygon && ((Polygon)env).Steep)
+                            cap=Math.Max(cap,1.15*Math.Sqrt(max*stretch/scale));
+                        if(env is Polygon && ((Polygon)env).Steep && stretch>1)
+                        {
+                            changed|=Tighten(y,j,ny,.87*Step/max);
+                            changed|=Tighten(x,i,nx,.87*Step/stretch);
+                        }
                         changed|=Tighten(y,j,ny,Step/max);
                         changed|=Tighten(x,i,nx,Step/stretch);
                     }
@@ -489,13 +496,15 @@ namespace SmartMesher
                     Rim+=exposed;
                 }
             if(LocalMode)Local.Apply(this,ids,gradeTips);
+            var polygon=Input.Outline as Polygon;
+            var forced=polygon!=null && polygon.Steep?Paving.SteepRows(this):new HashSet<int>();
             double gross=Input.Outline==null?Input.Tiles.Sum(b=>b.Area):Input.Outline.Area;
             Plan.Check(Numbers.Near(Area,gross-Input.Openings.Sum(b=>b.Area)),"Area conservation failed.");
             if(Input.Outline!=null)
                 Plan.Check(Numbers.Near(Rim,Input.Outline.Length+Input.Openings.Sum(o=>2*((o.R-o.L)+(o.T-o.B)))),"Perimeter conservation failed.");
             if(Refine)Plan.Check(Cells.Where(c=>c.Support).All(c=>c.MinAngle>=89.99999),
                 "A support contact is outside the straight band. Increase clearance before refining.");
-            Plan.Check(Cells.All(c=>c.MinAngle>=60-1e-7 && c.Ratio<=2.5+1e-8),"Angle or edge ratio outside mesh limits.");
+            Plan.Check(Cells.All(c=>(c.MinAngle>=60-1e-7 || forced.Contains(c.Id)) && c.Ratio<=2.5+1e-8),"Angle or edge ratio outside mesh limits.");
             Plan.Check(!Cells.Any(c=>c.Ratio>1.8+1e-8 && (c.Support||c.Border)),"Critical aspect limit exceeded.");
         }
 

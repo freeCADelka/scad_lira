@@ -9,7 +9,7 @@ namespace SmartMesher
     internal sealed partial class Paving
     {
         bool blocks,smoothWing,splitCorners,alongSeam;
-        double pitchScale=1;
+        double pitchScale=1,edgeLimit;
         // The pentagon A-B-C-D-E has seam A-B. Split the long side E-D
         // at F. Three patches meet at O with the same node count on each
         // shared row. Keep every actual seam station from the core.
@@ -63,20 +63,33 @@ namespace SmartMesher
                    !fixedRing.Contains(i))tangent[i]=a*(1/a.Len);
             }
             Func<int,V,V> project=(i,x)=>rim[i]?tangent[i]*Dot(tangent[i],x):x;
-            var cells=quads.Where(q=>{
+            var cells=bent?quads.ToArray():quads.Where(q=>{
                 ShapeCheck s;return !Measure(p,q,out s) || s.Severe || s.Min<60.2 || s.Max>119.8 || s.Ratio>1.91;
             }).ToArray();
             var active=new HashSet<int>(cells.SelectMany(q=>q));
-            for(int n=0;n<3;n++)active.UnionWith(quads.Where(q=>q.Any(active.Contains)).SelectMany(q=>q).ToArray());
+            for(int n=0;n<(edgeLimit>0?9:3);n++)active.UnionWith(quads.Where(q=>q.Any(active.Contains)).SelectMany(q=>q).ToArray());
             cells=quads.Where(q=>q.Any(active.Contains)).ToArray();
+            if(edgeLimit>0)for(int i=0;i<rim.Length;i++)rim[i]|=!active.Contains(i);
             var preferred=new HashSet<int[]>(cells.Where(q=>q.Any(i=>rim[i] || Near(p[i]))));
             var degree=new int[p.Length];
             foreach(int[] q in quads)foreach(int i in q)degree[i]++;
 
+            var pairs=new List<Tuple<int[],int[]>>();
+            if(bent)
+            {
+                var other=new Dictionary<long,int[]>();
+                foreach(var q in cells)for(int j=0;j<4;j++)
+                {
+                    long edge=Edge(q[j],q[(j+1)%4]);int[] prev;
+                    if(other.TryGetValue(edge,out prev))pairs.Add(Tuple.Create(q,prev));
+                    else other.Add(edge,q);
+                }
+            }
             var relaxed=new HashSet<int[]>(cells.Where(q=>q.Any(i=>!rim[i] && degree[i]==3)));
             for(int pass=0;pass<1260;pass++)
             {
                 double worst=0;
+                foreach(var pair in pairs)worst=Math.Max(worst,GradePair(p,pair.Item1,pair.Item2,rim,1.465,true));
                 foreach(var q in cells)
                 {
                     bool protect=preferred.Contains(q);
@@ -86,7 +99,7 @@ namespace SmartMesher
                         double gap=pass==75?4:pass==155?1.5:.1;
                         if(m.Min<75-gap || m.Max>105+gap)relaxed.Add(q);
                     }
-                    double bound=pass<400 && !relaxed.Contains(q)?(protect?14.6:14.8)*Math.PI/180:Math.PI/6;
+                    double bound=edgeLimit==0 && pass<400 && !relaxed.Contains(q)?(protect?14.6:14.8)*Math.PI/180:(bent || edgeLimit>0?29.4*Math.PI/180:Math.PI/6);
                     double hi=0,lo=double.MaxValue;int big=0,small=0;
                     for(int t=0;t<4;t++)
                     {
@@ -105,7 +118,14 @@ namespace SmartMesher
                         p[a]+=da*scale;p[b]+=db*scale;p[i]+=di*scale;
                         worst=Math.Max(worst,Math.Abs(err));
                     }
-                    double limit=pass<350 && protect?1.58:pass<680?1.99:2.43;
+                    if(edgeLimit>0 && hi>edgeLimit)
+                    {
+                        int m=q[big],n=q[(big+1)%4];
+                        V d=(p[n]-p[m])*(.55*(hi-edgeLimit)/hi);
+                        p[m]+=project(m,d);p[n]-=project(n,d);
+                        worst=Math.Max(worst,(hi-edgeLimit)/hi);
+                    }
+                    double limit=edgeLimit>0?(protect?1.75:1.9):bent?1.57:pass<350 && protect?1.58:pass<680?1.99:2.43;
                     if(hi<=lo*limit)continue;
                     int s=q[small],t1=q[(small+1)%4],l=q[big],r=q[(big+1)%4];
                     double move=(hi-limit*lo)*.18;
