@@ -46,17 +46,18 @@ namespace SmartMesher
             var shift=new Reroute(job,source);
             var changes=shift.Clear();
             Grid grid=new Grid(plan,step,true,new Model());
+            job.Grade(plan,null);
             job.Finish(grid,job.finished);
-            if(changes.Count>1)
-            {
-                var frozen=new HashSet<int>(Enumerable.Range(0,job.finished.Length).Where(i=>!shift.Changed.Contains(i)));
-                grid=new CrossField(grid,frozen).Run(grid,job);
-            }
             var after=job.Inspect(plan);
             var score=job.Evaluate(grid,0,0,false);
             var initial=old.Evaluate(source,0,0,false);
-            Plan.Check(score.Review[0]<=initial.Review[0] && score.Review[1]<=initial.Review[1] &&
-                score.Review.Sum()<=initial.Review.Sum() && score.Severity.Sum()<=initial.Severity.Sum() &&
+            // The stricter aspect target can trade a previously accepted
+            // long cell for an angular review. Keep perimeter priority and
+            // bound the trade by the measured improvement and removed fans.
+            int removed=prior.Support-after.Support;
+            int elongated=source.Cells.Count(c=>c.Ratio>1.6);
+            Plan.Check(score.Review[0]<=initial.Review[0] && score.Review[1]<=initial.Review[1]+5*removed &&
+                score.Review.Sum()<=initial.Review.Sum()+elongated && score.Severity.Sum()<=initial.Severity.Sum() &&
                 after.Support<=prior.Support && after.Column<=prior.Column && after.Wall<=prior.Wall,
                 "Clearance checks failed.");
             Console.WriteLine("Support transitions {0} to {1}. Review {2} to {3}.",prior.Support,after.Support,initial.Review.Sum(),score.Review.Sum());
@@ -68,9 +69,11 @@ namespace SmartMesher
             Plan.Check(level==0 || job.quads.Count>old.quads.Count,"No local refinement was possible.");
             grid.Result.Notes.Add("Support study level "+level+". Inspect the exported mesh and solve loaded.lira.txt independently.");
             grid.Result.Notes.Add("Geometric review flags at full or solver precision (rim, bearing only, span): "+string.Join(", ",score.Review)+".");
-            if(level>0)grid.Result.Notes.Add("Diagnostic refinement only. Opposite-edge splits can propagate off the selected bands and create elongated cells.");
+            var grading=job.GradeReport(plan,level);
+            grid.Result.Notes.Add("See grading.csv for side and adjacent size ratios in full and rounded coordinates. Diagnostic strips may continue beyond the selected bands.");
             Console.WriteLine("L{0} quads {1}, severe {2}, review {3}",level,job.quads.Count,string.Join("/",score.Severity),string.Join("/",score.Review));
             Output.Export(grid,args[8],dir=>{
+                File.WriteAllLines(Path.Combine(dir,"grading.csv"),grading);
                 File.WriteAllLines(Path.Combine(dir,"clearance.csv"),changes);
                 File.WriteAllLines(Path.Combine(dir,"transitions-before.csv"),prior.Rows);
                 File.WriteAllLines(Path.Combine(dir,"transitions.csv"),job.Inspect(plan).Rows);
@@ -85,7 +88,7 @@ namespace SmartMesher
         static Paving LocalStep(Paving old,Plan plan,int[] selected,int level,ref Grid grid)
         {
             // Opposite edges must receive the same number of subdivisions.
-            // Trace each requested strip all the way to a boundary or loop.
+            // Trace candidates as complete paths, then grade a sparse subset.
             var links=new Dictionary<long,List<long>>();
             var marks=new HashSet<long>();
             var targets=selected.Select(i=>Buffer(old.strips[i-1])).ToArray();
@@ -111,70 +114,84 @@ namespace SmartMesher
                 }
             }
             Plan.Check(hits.All(i=>i>0),"No contact area for a selected bearing.");
-            var queue=new Queue<long>(marks);
-            while(queue.Count>0)foreach(long next in links[queue.Dequeue()])if(marks.Add(next))queue.Enqueue(next);
-            // The intermediate level selects a subset of complete strips.
-            // Prefer a split across the longer side, then lock the other
-            // direction when possible to spread refinement over the region.
-            if(level==1)
+            // Choose complete, distributed strips by the fraction of edges
+            // inside the requested regions. Resolve ties in mesh order.
+            var seen=new HashSet<long>();var paths=new List<List<long>>();
+            foreach(long root in marks.OrderBy(x=>x))
             {
-                var visited=new HashSet<long>();var half=new HashSet<long>();
-                foreach(var q in old.quads)
+                if(!seen.Add(root))continue;
+                var path=new List<long>{root};
+                for(int n=0;n<path.Count;n++)
+                    foreach(long e in links[path[n]])if(seen.Add(e))path.Add(e);
+                paths.Add(path);
+            }
+            var choice=new HashSet<long>();
+            var incident=old.finished.Select(x=>new List<long>()).ToArray();
+            foreach(long e in links.Keys){incident[(int)(e>>32)].Add(e);incident[(int)(e&0xffffffff)].Add(e);}
+            var adjacent=new Dictionary<long,List<long>>();
+            foreach(long edge in marks)
+            {
+                int a=(int)(edge>>32),b=(int)(edge&0xffffffff);
+                V d=old.finished[b]-old.finished[a];
+                adjacent[edge]=incident[a].Concat(incident[b]).Where(e=>{
+                    V u=old.finished[(int)(e>>32)]-old.finished[(int)(e&0xffffffff)];
+                    return e!=edge && Math.Abs(Dot(d,u))>.74*d.Len*u.Len;
+                }).ToList();
+            }
+            var order=paths.OrderByDescending(path=>path.Count(marks.Contains)/(double)path.Count).ToList();
+            int required=(int)Math.Ceiling(paths.Count*(level==1?.13:.41));
+            // Only neighbours of a newly split strip change their score.
+            // Avoid sorting all paths again at every step on a large plate.
+            var impacted=new Dictionary<long,List<int>>();
+            var penalties=new int[order.Count];
+            int[] weight=order.Select(path=>path.Count(marks.Contains)).ToArray();
+            var pending=new SortedSet<Tuple<double,int>>();
+            for(int i=0;i<order.Count;i++)
+            {
+                pending.Add(Tuple.Create(0.0,i));
+                foreach(long e in order[i].Where(marks.Contains))
+                foreach(long other in adjacent[e])
                 {
-                    long a=Edge(q[0],q[1]),b=Edge(q[1],q[2]);
-                    if(!marks.Contains(a)||!marks.Contains(b))continue;
-                    if(visited.Contains(a)&&visited.Contains(b))continue;
-                    bool first=visited.Contains(a)?half.Contains(a):visited.Contains(b)?!half.Contains(b):
-                        (old.finished[q[1]]-old.finished[q[0]]).Len>=(old.finished[q[2]]-old.finished[q[1]]).Len;
-                    foreach(long root in new[]{a,b})if(visited.Add(root))
+                    if(!impacted.ContainsKey(other))impacted.Add(other,new List<int>());
+                    impacted[other].Add(i);
+                }
+            }
+            for(int n=0;n<required;n++)
+            {
+                var pick=pending.Min;
+                pending.Remove(pick);
+                foreach(long e in order[pick.Item2])
+                {
+                    choice.Add(e);
+                    if(!impacted.ContainsKey(e))continue;
+                    foreach(int i in impacted[e])
                     {
-                        queue.Enqueue(root);
-                        while(queue.Count>0)
-                        {
-                            long e=queue.Dequeue();
-                            if((root==a)==first)half.Add(e);
-                            foreach(long v in links[e])if(visited.Add(v))queue.Enqueue(v);
-                        }
+                        if(!pending.Remove(Tuple.Create((double)penalties[i]/weight[i],i)))continue;
+                        pending.Add(Tuple.Create((double)++penalties[i]/weight[i],i));
                     }
                 }
-                marks=half;
             }
+            marks=choice;
             const int divisions=2;
             var job=new Paving{outer=old.outer,hole=old.hole,structured=true};
             job.strips.AddRange(old.strips);
+            var seeds=new HashSet<int>();
             foreach(var q in old.quads)
             {
                 V[] r=q.Select(i=>old.finished[i]).ToArray();
                 int nx=marks.Contains(Edge(q[0],q[1]))?divisions:1,ny=marks.Contains(Edge(q[1],q[2]))?divisions:1;
                 Func<int,int,V> at=(i,j)=>At(At(r[0],r[1],1.0*i/nx),At(r[3],r[2],1.0*i/nx),1.0*j/ny);
-                for(int i=0;i<nx;i++)for(int j=0;j<ny;j++)job.Quad(at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1));
+                for(int i=0;i<nx;i++)for(int j=0;j<ny;j++)
+                {
+                    job.Quad(at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1));
+                    if(nx>1 || ny>1)seeds.UnionWith(job.quads.Last());
+                }
             }
             foreach(int id in old.restrained)job.restrained.Add(job.Node(old.finished[id]));
             job.CheckEdges();
             var p=job.nodes.ToArray();
-            var edges=new HashSet<long>();
-            var moving=new HashSet<int>();var rounded=p.Select(v=>Rounded(World(plan,v))).ToArray();
-            foreach(var q in job.quads)
-            {
-                for(int j=0;j<4;j++)
-                {
-                    long e=Edge(q[j],q[(j+1)%4]);if(!edges.Add(e))edges.Remove(e);
-                }
-                ShapeCheck a;
-                if(!Measure(p,q,out a)||a.Severe || !Measure(rounded,q,out a) || a.Severe)moving.UnionWith(q);
-            }
-            Console.WriteLine("Moving {0} of {1} nodes.",moving.Count,p.Length);
-            for(int j=0;j<3;j++)
-            {
-                var more=new HashSet<int>(moving);
-                foreach(var q in job.quads)if(q.Any(moving.Contains))more.UnionWith(q);
-                moving=more;
-            }
-            bool[] fixedNode=Enumerable.Range(0,p.Length).Select(i=>!moving.Contains(i) || job.restrained.Contains(i)).ToArray();
-            foreach(long e in edges)fixedNode[(int)(e>>32)]=fixedNode[(int)(e&0xffffffff)]=true;
-            job.Settle(p,fixedNode,Math.PI/6,2.42,640);
-            job.Polish(plan,p,fixedNode,job.quads.Select(q=>true).ToArray());
             job.finished=p;
+            job.Grade(plan,seeds);
             var before=old.Inspect(plan);var after=job.Inspect(plan);
             Plan.Check(after.Support<=before.Support && after.Column<=before.Column && after.Wall<=before.Wall &&
                 after.Rows.Count==before.Rows.Count,"Clearance checks failed.");

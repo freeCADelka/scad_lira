@@ -204,7 +204,7 @@ namespace SmartMesher
                     Rotate(i,a,step,free);Rotate(j,b,-step,free);
                 }
             }
-            void Relax(int[] local,int[] active,double clearance,int focus=-1)
+            void Relax(int[] local,int[] active,double clearance,int focus=-1,bool gradual=false)
             {
                 var free=new HashSet<int>(active);
                 if(focus<0)for(int pass=0;pass<12;pass++)
@@ -252,24 +252,35 @@ namespace SmartMesher
                 }
                 // Fade the separation and turn targets before the final pure
                 // angle / aspect projections. Accept only the measured outcome.
-                for(int pass=0;pass<(focus>=0?1150:880);pass++)
+                for(int pass=0;pass<(gradual?4000:focus>=0?1150:880);pass++)
                 for(int n=0;n<local.Length;n++)
                 {
                     int[] q=cells[local[n]];
-                    if(n==0 && pass%5==0 && pass>=100 && pass<(focus>=0?540:700))Smooth(pairs,free,(pass<420?26:31)*Math.PI/180);
+                    if(n==0 && pass%5==0 && pass>=100 && !gradual && pass<(focus>=0?540:700))Smooth(pairs,free,(pass<420?26:31)*Math.PI/180);
                     if(n==0 && pass<(focus>=0?370:290))foreach(var entry in aim)p[entry.Key]=At(p[entry.Key],entry.Value,.06);
-                    if(n==0 && focus>=0 && pass<815 && pass%3==0)foreach(int id in safe)
+                    if(n==0 && focus>=0 && pass<(gradual?3490:815) && pass%(gradual?2:3)==0)foreach(int id in safe)
                     {
                         if(id==focus && pass<380)continue;
                         foreach(var band in job.strips)
                         {
                             V a=new V(band[0],band[1]),d=new V(band[2]-a.x,band[3]-a.y);
                             V normal=p[id]-a-d*Math.Max(0,Math.Min(1,Dot(p[id]-a,d)/Math.Max(Dot(d,d),1e-20)));
-                            double gap=band[4]+.3*stars[id].Min(k=>(p[Next(k,id,1)]-p[id]).Len)-normal.Len;
-                            if(gap>0 && normal.Len>1e-8)p[id]+=normal*(.35*gap/normal.Len);
+                            double gap=band[4]+(gradual?.22:.3)*stars[id].Min(k=>(p[Next(k,id,1)]-p[id]).Len)-normal.Len;
+                            if(gap>0 && normal.Len>1e-8)p[id]+=normal*((gradual?.7:.35)*gap/normal.Len);
                         }
                     }
-                    if(pass==(focus>=0?590:470))
+                    // Release one incompatible soft target per sweep while the
+                    // fan moves. Keep enforcing the hard bounds on every quad.
+                    if(gradual && n==0 && pass>=480 && pass<3450 && pass%150==0){
+                        double max=0;int worst=-1;
+                        for(int z=0;z<local.Length;z++){
+                            ShapeCheck a;Measure(p,cells[local[z]],out a);
+                            double e=Math.Max(limits[z]<.5?Math.Max(75-a.Min,a.Max-105):0,(a.Ratio-ratios[z]-.02)*20);
+                            if(e>max){max=e;worst=z;}
+                        }
+                        if(worst>=0){limits[worst]=Math.PI/6;ratios[worst]=1.98;}
+                    }
+                    if(pass==(gradual?3500:focus>=0?590:470))
                     {
                         ShapeCheck a;
                         if(!Measure(p,q,out a)|| a.Min<74.95 || a.Max>105.05)limits[n]=Math.PI/6;
@@ -381,11 +392,12 @@ namespace SmartMesher
                     var before=Rate(local,vertices,empty);
                     Score score=null;
                     double min=double.MaxValue;
-                    foreach(double clearance in new[]{.55,1.15,1.65,2.1})
+                    foreach(double clearance in stars[i].Count==5?new[]{.35,.55,1.15,1.65,2.1}:new[]{.55,1.15,1.65,2.1})
                     {
-                        if(trials>=60)break;
+                        if(trials>=60 || (score!=null && stars[i].Count==5 && score.support>before.support))break;
                         trials++;
-                        Relax(local,active,clearance,i);
+                        bool gradual=clearance==.35;
+                        Relax(local,active,clearance,i,gradual);
                         var after=Rate(local,vertices,empty);
                         if(after.bad>0 && after.bad<5)
                         {
@@ -395,8 +407,8 @@ namespace SmartMesher
 
                         double cost=after.bear*1000+after.support*20+after.span+after.fit;
                         if(after.bad==0 && !job.Near(p[i]) && after.wall<=before.wall && after.point<=before.point && after.bear<before.bear && after.close.IsSubsetOf(before.close) &&
-                            after.counts.Zip(before.counts,(a,b)=>a<=b).All(ok=>ok) && after.support<=before.support &&
-                            after.support+after.span<=before.support+before.span && cost<min)
+                            after.counts.Zip(before.counts,(a,b)=>a<=b).All(ok=>ok) && after.support<=before.support+(gradual?5:0) &&
+                            after.support+after.span<=before.support+before.span+(gradual?6:0) && cost<min)
                         {min=cost;score=after;best=active.Select(v=>p[v]).ToArray();}
                         for(int k=0;k<active.Length;k++)p[active[k]]=saved[k];
                     }

@@ -50,11 +50,45 @@ namespace SmartMesher
             check(new Reroute(job,after).Run().Count==1,"No additional operation on a regular topology");
         }
 
+        static bool NearGrade(string row,double aspect,double growth)
+        {
+            var fields=row.Split(',');
+            return Math.Abs(Numbers.D(fields[3])-aspect)<1e-8 && Math.Abs(Numbers.D(fields[5])-growth)<1e-8;
+        }
         internal static void StructuredChecks(Action<bool,string> check,Action<Action,string> reject)
         {
             reject(()=>Adapt(new[]{"adapt","--reroute"}),"requires --structured");
             reject(()=>Adapt(new[]{"adapt","--structured-fine","--reroute"}),"requires --structured");
             RerouteChecks(check);
+            var large=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 24 0 24 24 0 24\nbearing 3 3 3 3 1");
+            var patch=large.Paved;
+            for(int x=0;x<24;x++)for(int y=0;y<24;y++)
+                patch.Quad(new V(x,y),new V(x+1,y),new V(x+1,y+1),new V(x,y+1));
+            int distant=patch.Node(new V(20,20));
+            patch.finished=patch.nodes.ToArray();
+            patch.finished[distant]=new V(20.3,20);
+            patch.Grade(large,new HashSet<int>{patch.Node(new V(3,3))});
+            check(patch.finished[distant].Equals(new V(20.3,20)),
+                "A remote angle flag cannot seed smoothing during local refinement");
+            var pair=new Paving();
+            pair.Quad(new V(0,0),new V(1,0),new V(1,1),new V(0,1));
+            pair.Quad(new V(1,0),new V(2.6,0),new V(2.6,1),new V(1,1));
+            pair.finished=pair.nodes.ToArray();
+            var rectangle=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 2.6 0 2.6 1 0 1");
+            var metrics=pair.GradeReport(rectangle,0);
+            check(metrics.Count==3 && metrics.Skip(1).All(r=>NearGrade(r,1.6,Math.Sqrt(1.6))),
+                "Shared-edge growth uses square root of the area and accepts the exact aspect limit");
+            pair.finished[4]=new V(2.601,0);
+            reject(()=>pair.GradeReport(rectangle,0),"Grading limits");
+            var pinned=new[]{true,true,true,true,true,true};
+            var start=(V[])pair.finished.Clone();
+            var a=pair.quads[0];var b=pair.quads[1];
+            double error=pair.GradePair(pair.finished,a,b,pinned,1.2,true);
+            check(error>0 && pair.finished.SequenceEqual(start),"A size jump cannot move pinned vertices");
+            pinned[1]=pinned[2]=false;
+            pair.GradePair(pair.finished,b,a,pinned,1.2,true);
+            check(pair.GradePair(pair.finished,a,b,pinned,1.2,false)<error && pair.finished[1].x>1,
+                "Shared edge moves toward the larger cell independent of input order");
             var field=new SortedDictionary<int,double>{{0,1},{1,1.0000001}};
             check(Transfer.GroupSprings(field,2,1)==0 && field[1]!=1,"Small spring field stays exact");
             for(int i=2;i<32768;i++)field.Add(i,1+i*1e-10);
@@ -182,6 +216,9 @@ namespace SmartMesher
             {
                 string folder=Path.Combine(dir,"L"+i);a[7]=i.ToString();a[8]=folder;
                 Paving.StudyLevel(a);
+                var grade=File.ReadAllLines(Path.Combine(folder,"grading.csv")).Skip(1).Select(r=>r.Split(',')).ToArray();
+                Test(grade.Length==2 && grade.All(r=>Numbers.D(r[3])<=1.60000001 && Numbers.D(r[5])<=1.50000001 &&
+                    r[4]=="0" && r[6]=="0"),"Full and solver precision grading on L"+i);
                 string loaded=Path.Combine(folder,"loaded.lira.txt");
                 File.Copy(loaded,Path.Combine(folder,"solver.txt"));
                 int count=MomentTrend.Records(File.ReadAllText(loaded),1).Count(r=>r[0]=="44");

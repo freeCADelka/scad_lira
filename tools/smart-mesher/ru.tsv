@@ -482,3 +482,4 @@ Structured mode needs a four-corner opening.	Для структурирован
 No matching rectangular seam around the opening. Use standard refinement.	У проёма не найдены совместимые ряды. Используйте обычное сгущение.
 Structured replacement failed the quality checks. Use standard refinement.	Структурированная сетка не прошла проверку качества. Используйте обычное сгущение.
 Too many stiffness IDs for LIRA 2024. Use a smaller mesh.	Слишком много типов жёсткости для ЛИРА 2024. Уменьшите число КЭ.
+Grading limits exceeded. Check boundary spacing and selected bearings.	Превышены пределы вытянутости или перепада размеров КЭ. Проверьте шаг на контуре и выбор опор.

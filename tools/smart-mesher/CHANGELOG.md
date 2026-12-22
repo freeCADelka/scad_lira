@@ -1,5 +1,18 @@
 # Smart Mesher changes
 
+## 0.25.0 · Experimental preview
+
+Add [graded local refinement](README.md#graded-local-convergence-in-025)
+to the three-level study. Spread cuts along selected supports, redistribute
+nodes, check adjacent sizes and side ratios at both precisions, and try
+progressive clearance for five-cell fans. See `grading.csv` alongside
+the transition maps. Angular warnings can rise. Refinement paths may still
+reach the boundary. An external solve and independent review remain necessary.
+
+Windows checks passed with `tools\smart-mesher\build.cmd test` (517).
+New tests cover known area and side ratios, shared-edge projection, locks,
+refusal of an elongated cell and the three exported grading reports.
+
 ## 0.24.0 · Experimental preview
 
 Add [local convergence](README.md#local-convergence-in-024) in the Windows
