@@ -418,7 +418,7 @@ namespace SmartMesher
                     {
                         int prop=deck.Owner[load.Key];
                         bool useOriginal=original!=null && prop==property;
-                        if(useOriginal!=(deck==original))continue;
+                        if(useOriginal!=(deck==original) || (Pressure && useOriginal))continue;
                         var a=useOriginal?original.Points[load.Key]:Source(load.Key);
                         foreach(var part in (useOriginal?direct:map)[load.Key])
                         {
@@ -478,7 +478,7 @@ namespace SmartMesher
                     "Selected spring field: "+(totalK>0?"uniform by Q4 tributary area, total stiffness conserved.":"none."),
                     "Fz follows the input record sign. Mx = y Fz, My = -x Fz about the global origin.",
                     original==null?"Selected XYZ restored from the matched mesh before interpolation. Both coordinate bases are reported.":
-                        "Direct projection. Selected forces and balance use original XYZ. Other properties and all restraints and springs use the current model. transfer-map.csv covers current geometry only.",
+                        (Pressure?"Consistent pressure projection. See source-pressure.csv and pressure-loads.csv. Direct and sequential files are point-load controls only. transfer-forces.csv excludes the pressure plate.":"Direct projection.")+" Selected forces and balance use original XYZ. Other properties and all restraints and springs use the current model. transfer-map.csv covers current geometry only.",
                     "See transfer-forces.csv for local redistribution. Sum contribution_tf only. Source and target totals can repeat.",
                     "Readback passed. Verify actual solver input, reactions and local results after import.",
                     SolvedMesh.Digest(Path.Combine(dir,"loaded.lira.txt"))+"  loaded.lira.txt"});

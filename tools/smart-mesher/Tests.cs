@@ -373,6 +373,37 @@ namespace SmartMesher
             var rows=File.ReadAllLines(args[3]).Skip(1).Select(line=>line.Split(',')).ToArray();
             Test(rows.Length==4 && rows.All(r=>r.Last()=="STABLE" && Near(Numbers.D(r[7]),5) && Near(Numbers.D(r[9]),5)),
                 "Two load cases and three levels recover principal magnitude five");
+            for(int i=0;i<3;i++)
+            {
+                string folder=Path.Combine(dir,"L"+i);
+                int count=MomentTrend.Records(File.ReadAllText(Path.Combine(folder,"solver.txt")),1).Count(r=>r[0]=="44");
+                using(var writer=new StreamWriter(Path.Combine(folder,"shears.csv")))
+                {
+                    writer.WriteLine("case,element,type,section_count,Qx,Qy");
+                    for(int lc=1;lc<=2;lc++)for(int k=1;k<=count;k++)
+                        writer.WriteLine(lc+","+k+",44,1,"+(i==2 && lc==2?6:3)+",4");
+                }
+            }
+            var sectionArgs=new[]{"section-check",dir,"5","1",Path.Combine(dir,"sections.csv"),"--refine",a[2],a[3],"-"};
+            Paving.SectionCheck(sectionArgs);
+            var fixedRows=File.ReadAllLines(sectionArgs[4]).Skip(1).Select(line=>line.Split(',')).ToArray();
+            Test(fixedRows.Length==16 && fixedRows.All(r=>r.Length==19),"Point bearing has two fixed diameters and region measures");
+            Test(fixedRows.Where(r=>r[2].Contains("line")).All(r=>Near(Numbers.D(r[8]),2.2) && Near(Numbers.D(r[12]),5)),
+                "Constant principal and shear fields integrate exactly along coincident edges");
+            Test(fixedRows.Count(r=>r.Last()=="REVIEW")==4 && File.ReadAllText(Path.Combine(dir,"L3","shear-targets.txt"))=="1",
+                "Shear from a non-reference case selects the refinement band and creates L3");
+            var pressure=a.Concat(new[]{"--pressure",a[3]}).ToArray();
+            pressure[8]=dir+"-pressure";pressure[7]="0";
+            Paving.StudyLevel(pressure);
+            Test(File.ReadAllLines(Path.Combine(pressure[8],"study.txt"))[7].StartsWith("pressure:") &&
+                File.ReadAllLines(Path.Combine(pressure[8],"pressure-loads.csv")).Length>2,"Pressure projection is opt-in and recorded");
+            Test(File.ReadAllLines(Path.Combine(pressure[8],"transfer-balance.csv")).Skip(1).All(r=>Math.Abs(Numbers.D(r.Split(',')[6]))<1e-7),
+                "Pressure projection preserves signed totals and first moments");
+            string shearFile=Path.Combine(dir,"L2","shears.csv");
+            File.AppendAllText(shearFile,"1,1,44,1,3,4\n");
+            sectionArgs[4]=Path.Combine(dir,"bad-section.csv");
+            Reject(()=>Paving.SectionCheck(sectionArgs),"repeated shear");
+            Test(!File.Exists(sectionArgs[4]),"Invalid shear table cannot publish a check");
             Reject(()=>Paving.StudyCheck(args),"new comparison file");
             args[3]=Path.Combine(dir,"invalid.csv");
             string target=Path.Combine(dir,"L1","moments.csv");

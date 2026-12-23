@@ -227,6 +227,7 @@ namespace SmartMesher
                         }
                     }
                 }
+                if(Pressure)Remap(dir,tree,job,uv,result);
                 return map;
             }
         }

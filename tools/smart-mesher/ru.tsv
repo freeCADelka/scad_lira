@@ -1,4 +1,11 @@
 EN → RU	RU → EN
+Equivalent loads only: recover pressure from original TXT	Эквивалентные нагрузки · восстановить давление из TXT
+Prepare L3 if shear changes	При изменении Q создать L3
+Monitor IDs (optional)	Зоны контроля (необяз.)
+For sections, add shears.csv to each level.	Для сечений добавьте shears.csv на каждый уровень.
+Pressure requires original loads.	Для давления укажите исходные нагрузки.
+Shear refinement IDs	Зоны сгущения по Q
+L3 ready for solving.	Сетка L3 готова к расчёту.
 SCAD LIRA    /    PREVIEW  0.10.0	SCAD LIRA    /    ВЕРСИЯ  0.10.0
 Compare LIRA results…	Сравнить расчёты ЛИРА…
 Mesh series…	Серия сеток…

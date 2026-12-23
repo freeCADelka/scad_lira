@@ -44,7 +44,8 @@ namespace SmartMesher
             if(DeltaPct(m[1],m[2])>tolerance)return "REVIEW";
             return DeltaPct(m[0],m[1])>tolerance?"LAST_STEP_ONLY":"STABLE";
         }
-        public static string StudyCheck(string[] args)
+        public static string StudyCheck(string[] args){return CompareLevels(args,null);}
+        static string CompareLevels(string[] args,SectionStudy sections)
         {
             Plan.Check(args.Length==4,"smart-mesher study-check ROOT TOLERANCE_PERCENT NEW.csv");
             double tol=Numbers.D(args[2]);
@@ -54,13 +55,14 @@ namespace SmartMesher
             var results=new Dictionary<int,RegionMoment[]>[3];
             var digest=new HashSet<string>();
             int previous=0;
-            for(int level=0;level<3;level++)
+            for(int slot=0;slot<3;slot++)
             {
+                int level=slot+(sections==null?0:sections.First);
                 string dir=Path.Combine(args[1],"L"+level);
                 Func<string,string> path=name=>Path.Combine(dir,name);
                 string[] info=File.ReadAllLines(path("study.txt"));
                 Plan.Check(info.Length==11 && info[0]==level.ToString(),"Wrong study level.");
-                if(level==0)common=info.Skip(1).Take(7).ToArray();
+                if(slot==0)common=info.Skip(1).Take(7).ToArray();
                 Plan.Check(common.SequenceEqual(info.Skip(1).Take(7)) &&
                     info[8]==SolvedMesh.Digest(path("mesh.lira.txt")) && info[9]==SolvedMesh.Digest(path("loaded.lira.txt")) &&
                     info[10]==SolvedMesh.Digest(path("source.mesh")),"Study source or export changed.");
@@ -87,8 +89,14 @@ namespace SmartMesher
                         seen.Add(((long)load<<32)+(uint)id),"Unexpected or repeated result ID.");
                 }
                 Plan.Check(seen.Count==(long)deck.Plates.Count*deck.Cases.Count,"Incomplete plate result.");
-                if(level==0){cases=deck.Cases.Keys.ToArray();selected=Bearings(info[3],mesh.strips.Count);}
+                if(slot==0){cases=deck.Cases.Keys.ToArray();selected=Bearings(info[3],mesh.strips.Count);}
                 Plan.Check(deck.Cases.Keys.SequenceEqual(cases),"Different load cases across study levels.");
+                if(sections!=null)
+                {
+                    sections.Collect(mesh,deck,ids,path("shears.csv"),level,digest);
+                    Plan.Check(hash==SolvedMesh.Digest(moments),"Moment table changed during comparison.");
+                    continue;
+                }
                 results[level]=new Dictionary<int,RegionMoment[]>();
                 foreach(int lc in cases)
                 {
@@ -98,6 +106,7 @@ namespace SmartMesher
                 }
                 Plan.Check(hash==SolvedMesh.Digest(moments),"Result table changed during comparison.");
             }
+            if(sections!=null)return sections.Write(args[3],tol);
             var output=new List<string>{"bearing,case,quantity,area_m2,h0_m,h1_m,h2_m,L0,L1,L2,change01_pct,change12_pct,limit_pct,status"};
             int ok=0;
             foreach(int id in selected)

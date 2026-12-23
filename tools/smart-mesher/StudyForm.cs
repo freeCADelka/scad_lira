@@ -13,6 +13,9 @@ namespace SmartMesher
         readonly TextBox[] paths=new TextBox[5];
         readonly TextBox ids=new TextBox{Name="Bearings"};
         readonly NumericUpDown tolerance=new NumericUpDown{Minimum=.1M,Maximum=99,Value=5,DecimalPlaces=1,Increment=.5M};
+        readonly CheckBox pressure=new CheckBox{Name="Pressure"};
+        readonly CheckBox refine=new CheckBox{Name="RefineShear"};
+        readonly TextBox monitor=new TextBox{Name="Monitor"};
         readonly Label status=new Label();
         readonly Button prepare=new Button(),compare=new Button();
         readonly int property,loadCase;
@@ -21,7 +24,7 @@ namespace SmartMesher
             property=prop;loadCase=lc;
             Text=Ui.T("Local convergence…");
             Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(822,568);FormBorderStyle=FormBorderStyle.FixedDialog;
+            ClientSize=new Size(822,671);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;MinimizeBox=false;BackColor=Color.White;
             var headings=new[]{"Contour plan (.mesh)","Previous mesh.lira.txt","LIRA solver input (.txt)","Original loads (optional)","Study folder"};
             var defaults=new[]{plan,mesh,solver,original,""};
@@ -46,9 +49,15 @@ namespace SmartMesher
             Item(new Label{Text=Ui.T("Bearing IDs (1,2,3)")},20,235,226,31);Item(ids,246,233,272,31);
             Item(new Label{Text=Ui.T("Tolerance, %")},535,235,154,31);Item(tolerance,700,233,98,31);
             Item(new Label{Text=Ui.F("Property {0}, reference case {1}. All cases are checked. Choose an empty folder to prepare L0, L1 and L2. Solve each loaded.lira.txt in LIRA. Place solver.txt and moments.csv in each level folder, then run the check.",prop,lc)},20,277,780,105);
-            Item(status,20,385,780,105);status.ForeColor=Output.Ink;
+            pressure.Text=Ui.T("Equivalent loads only: recover pressure from original TXT");
+            refine.Text=Ui.T("Prepare L3 if shear changes");
+            Item(pressure,20,360,485,32);Item(refine,509,360,295,32);
+            Item(new Label{Text=Ui.T("Monitor IDs (optional)")},20,404,217,30);
+            Item(monitor,246,402,194,30);
+            Item(new Label{Text=Ui.T("For sections, add shears.csv to each level.")},450,404,350,55);
+            Item(status,20,468,780,123);status.ForeColor=Output.Ink;
             prepare.Text=Ui.T("Prepare three meshes");compare.Text=Ui.T("Check results");
-            Item(prepare,20,502,365,45);Item(compare,404,502,394,45);
+            Item(prepare,20,604,365,45);Item(compare,404,604,394,45);
             prepare.Click+=delegate{Execute(true);};compare.Click+=delegate{Execute(false);};
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!prepare.Enabled)e.Cancel=true;};
         }
@@ -69,7 +78,8 @@ namespace SmartMesher
                         status.Text=Ui.F("Preparing level {0} of 3…",i+1);
                         var a=new[]{"study-level",paths[0].Text.Trim(),paths[1].Text.Trim(),paths[2].Text.Trim(),
                             property.ToString(),loadCase.ToString(),ids.Text.Trim(),i.ToString(),Path.Combine(root,"L"+i)};
-                        if(paths[3].Text.Trim().Length>0)a=a.Concat(new[]{"--original",paths[3].Text.Trim()}).ToArray();
+                        Plan.Check(!pressure.Checked || paths[3].Text.Trim().Length>0,Ui.T("Pressure requires original loads."));
+                        if(paths[3].Text.Trim().Length>0)a=a.Concat(new[]{pressure.Checked?"--pressure":"--original",paths[3].Text.Trim()}).ToArray();
                         await Task.Run(()=>Paving.StudyLevel(a));
                     }
                     status.Text=Ui.T("Three meshes prepared. Check shapes before solving. Use the refined levels for comparison only.");
@@ -79,7 +89,17 @@ namespace SmartMesher
                     string output=Path.Combine(root,"convergence-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".csv");
                     var a=new[]{"study-check",root,Numbers.F((double)tolerance.Value),output};
                     status.Text=Ui.T("Checking solver inputs and plate moments…");
-                    status.Text=await Task.Run(()=>Paving.StudyCheck(a))+Environment.NewLine+output;
+                    if(monitor.Text.Trim().Length==0 && !refine.Checked)
+                        status.Text=await Task.Run(()=>Paving.StudyCheck(a))+Environment.NewLine+output;
+                    else
+                    {
+                        string zones=monitor.Text.Trim().Length>0?monitor.Text.Trim():ids.Text.Trim();
+                        var cmd=new[]{"section-check",root,a[2],zones,output};
+                        if(Directory.Exists(Path.Combine(root,"L3")))cmd=cmd.Concat(new[]{"--last"}).ToArray();
+                        else if(refine.Checked)cmd=cmd.Concat(new[]{"--refine",paths[1].Text.Trim(),paths[2].Text.Trim(),
+                            paths[3].Text.Trim().Length==0?"-":paths[3].Text.Trim()}).ToArray();
+                        status.Text=await Task.Run(()=>Paving.SectionCheck(cmd))+Environment.NewLine+output;
+                    }
                 }
             }
             catch(Exception ex){status.Text=Ui.Diagnostic(ex.Message);}

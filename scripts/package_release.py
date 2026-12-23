@@ -14,7 +14,7 @@ args.output.mkdir(parents=True, exist_ok=True)
 common = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "docs/format.md", "docs/manual-integration.md"]
 packages = {
     "ModelConverter-windows-x64-0.1.0.zip": ["bin/ScadLira.exe", "bin/scad-lira.exe", "tools/converter/README.md", "tools/converter/app.yaml", "examples/frame.lira.txt", "examples/plate.scad.txt"],
-    "SmartMesher-windows-x64-0.29.0.zip": [
+    "SmartMesher-windows-x64-0.30.0.zip": [
         "bin/SmartMesher.exe", "bin/smart-mesher.exe",
         *["tools/smart-mesher/" + item for item in (
             "README.md", "CHANGELOG.md", "app.yaml", "wings.mesh", "junctions.mesh", "faces.mesh",

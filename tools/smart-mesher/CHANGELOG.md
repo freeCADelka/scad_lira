@@ -1,5 +1,12 @@
 # Smart Mesher changes
 
+## 0.30.0 · Experimental preview
+
+Add fixed-line checks for principal moment and shear magnitudes, optional
+consistent pressure recovery from equivalent forces, and one additional
+graded pass driven by shear changes. Keep direct nodal projection as the
+default. The two repeated geometry suites match 0.29.
+
 ## 0.29.0 · Experimental preview
 
 Search for sufficient refinement at every selected bearing, rank structured

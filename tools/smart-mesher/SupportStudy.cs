@@ -24,20 +24,21 @@ namespace SmartMesher
             job.quads=old.quads.ToList();job.finished=job.nodes.ToArray();
             return job;
         }
-        public static void StudyLevel(string[] args)
+        public static void StudyLevel(string[] args){StudyLevel(args,null);}
+        static void StudyLevel(string[] args,int[] retry)
         {
-            Plan.Check(args.Length==9 || (args.Length==11 && args[9]=="--original"),
-                "smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE BEARING_IDS LEVEL NEW_FOLDER [--original ORIGINAL.txt]");
+            Plan.Check(args.Length==9 || (args.Length==11 && (args[9]=="--original" || args[9]=="--pressure")),
+                "smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE BEARING_IDS LEVEL NEW_FOLDER [--original ORIGINAL.txt | --pressure EQUIVALENT.txt]");
             var plan=Plan.Load(args[1],"plan");
             int prop=Numbers.I(args[4]),lc=Numbers.I(args[5]),level=Numbers.I(args[7]);
-            Plan.Check(plan.Paved!=null && !plan.Paved.HasFaces && prop>0 && lc>0 && level>=0 && level<=2,
+            Plan.Check(plan.Paved!=null && !plan.Paved.HasFaces && prop>0 && lc>0 && level>=0 && (retry==null?level<=2:level==3),
                 "Use a contour with bearing guides, positive IDs and level 0, 1 or 2.");
             Plan.Check(!File.Exists(args[8]) && !Directory.Exists(args[8]),"Choose a new output directory.");
             int[] selected=Bearings(args[6],plan.Paved.strips.Count);
             int[] ids;Grid source;
             var old=Previous(plan,args[2],args[3],prop,out ids,out source);
             var transfer=new Transfer(old,prop,args[2],args[3],lc);
-            if(args.Length==11)transfer.UseOriginal(args[10],plan);
+            if(args.Length==11){transfer.UseOriginal(args[10],plan);transfer.Pressure=args[9]=="--pressure";}
             Paving job=CopyPlate(old);
             transfer.Pin(job);
             var prior=job.Inspect(plan);
@@ -46,8 +47,18 @@ namespace SmartMesher
             var after=job.Inspect(plan);
             var initial=old.Evaluate(source,0,0,false);var score=job.Evaluate(grid,0,0,false);
             Console.WriteLine("Support transitions {0} to {1}. Review {2} to {3}.",prior.Support,after.Support,initial.Review.Sum(),score.Review.Sum());
-            if(level>0)
-                job=LocalStep(job,plan,selected,level,ref grid);
+            if(retry!=null)
+            {
+                // A second split on a distorted L2 row may invert the adjacent
+                // cell. Start from the regular baseline and test against actual L2.
+                string l2=Path.Combine(Path.GetDirectoryName(args[8]),"L2");
+                Grid reference;int[] numbers;
+                var prev=Previous(Plan.Load(args[1],"plan"),Path.Combine(l2,"mesh.lira.txt"),
+                    Path.Combine(l2,"solver.txt"),prop,out numbers,out reference);
+                job=ShearStep(job,prev,plan,selected,retry,ref grid);
+                grid.Result.Notes.Add("Additional refinement compared to L2 for unstable shear at bearings "+string.Join(",",retry)+".");
+            }
+            else if(level>0)job=LocalStep(job,plan,selected,level,ref grid);
             job.parents=Transfer.SourceCells(old,job);
             score=job.Evaluate(grid,0,0,false);
             Plan.Check(score.Severity.Sum()==0,"Severe elements in the study mesh.");
@@ -58,6 +69,7 @@ namespace SmartMesher
             grid.Result.Notes.Add("See grading.csv for side and adjacent size ratios in full and rounded coordinates. Diagnostic strips may continue beyond the selected bands.");
             Console.WriteLine("L{0} quads {1}, severe {2}, review {3}",level,job.quads.Count,string.Join("/",score.Severity),string.Join("/",score.Review));
             Output.Export(grid,args[8],dir=>{
+                if(retry!=null)File.WriteAllText(Path.Combine(dir,"shear-targets.txt"),string.Join(",",retry));
                 File.WriteAllLines(Path.Combine(dir,"grading.csv"),grading);
                 File.WriteAllLines(Path.Combine(dir,"clearance.csv"),changes);
                 File.WriteAllLines(Path.Combine(dir,"transitions-before.csv"),prior.Rows);
@@ -66,7 +78,7 @@ namespace SmartMesher
                 transfer.Export(dir,job,grid);
                 File.WriteAllLines(Path.Combine(dir,"study.txt"),new[]{level.ToString(),prop.ToString(),lc.ToString(),args[6],
                     SolvedMesh.Digest(args[1]),SolvedMesh.Digest(args[2]),SolvedMesh.Digest(args[3]),
-                    args.Length==11?SolvedMesh.Digest(args[10]):"-",SolvedMesh.Digest(Path.Combine(dir,"mesh.lira.txt")),
+                    args.Length==11?(transfer.Pressure?"pressure:":"")+SolvedMesh.Digest(args[10]):"-",SolvedMesh.Digest(Path.Combine(dir,"mesh.lira.txt")),
                     SolvedMesh.Digest(Path.Combine(dir,"loaded.lira.txt")),SolvedMesh.Digest(Path.Combine(dir,"source.mesh"))});
             });
         }
@@ -111,6 +123,30 @@ namespace SmartMesher
                 score.Review.Sum()<=initial.Review.Sum()+elongated && score.Severity.Sum()<=initial.Severity.Sum() &&
                 after.Support<=prior.Support && after.Column<=prior.Column && after.Wall<=prior.Wall,
                 "Clearance checks failed.");
+        }
+
+        static Paving ShearStep(Paving baseline,Paving previous,Plan plan,int[] selected,int[] retry,ref Grid grid)
+        {
+            double[] target=previous.BandSizes(retry);
+            string reason="No graded shear mesh.";
+            foreach(int[] zones in new[]{selected.Union(retry).ToArray(),retry}.GroupBy(a=>string.Join(",",a)).Select(g=>g.First()))
+            foreach(double portion in new[]{.68,.76,.84,.60,.92,1.0,.52})
+            {
+                Grid trial=grid;
+                try
+                {
+                    var next=SplitRows(baseline,plan,zones,portion,ref trial);
+                    next.GradeReport(plan,3,false);
+                    Plan.Check(next.quads.Count>previous.quads.Count && next.quads.Count<=120000 &&
+                        next.Evaluate(trial,0,0,false).Severity.Sum()==0,"Invalid shear refinement size or shape.");
+                    double[] sizes=next.BandSizes(retry);
+                    Plan.Check(sizes.Zip(target,(s,t)=>s<=t*.95).All(ok=>ok),"Insufficient resolution at a selected bearing.");
+                    trial.Result.Notes.Add("Shear refinement from baseline. Fraction "+Numbers.F(portion)+". Targets (m) "+string.Join(", ",sizes.Select(Numbers.F))+".");
+                    grid=trial;return next;
+                }
+                catch(InvalidDataException ex){reason=ex.Message;Console.WriteLine("Skipped shear trial {0}: {1}",portion,reason);}
+            }
+            throw new InvalidDataException(reason);
         }
 
         static Paving LocalStep(Paving old,Plan plan,int[] selected,int level,ref Grid grid)

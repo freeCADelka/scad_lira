@@ -2,9 +2,29 @@
 
 # Smart Mesher
 
-**Experimental preview 0.29.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.30.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 571 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 578 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Fixed sections, equivalent loads and shear feedback in 0.30
+
+**Purpose.** Check the same physical lines across three meshes, compare pressure transfer with direct point projection and prepare one further mesh where shear remains sensitive. All new operations are local. The solver is external. An engineer must review the load idealization and interpret the results. No code-compliance check is performed.
+
+Open **Adaptive mesh → Local convergence**. Leave pressure recovery off for concentrated loads. Enter monitor IDs to include the shear tables and section checks. The monitor list can include bearings outside the original refinement set. Enable the L3 option to build one additional mesh after checking L0, L1 and L2. Solve the new mesh and repeat the check to see L1 through L3.
+
+```text
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE IDS LEVEL ROOT/L0 --pressure ORIGINAL.txt
+smart-mesher section-check ROOT 5 MONITOR_IDS sections.csv
+smart-mesher section-check ROOT 5 MONITOR_IDS selection.csv --refine MESH SOLVER ORIGINAL.txt
+smart-mesher section-check ROOT 5 MONITOR_IDS last.csv --last
+```
+
+- Generate L0, L1 and L2 separately, matching LEVEL and the output folder. Follow the [local study workflow](#graded-local-convergence-in-025). Use one transfer method throughout. For a study without an original TXT use a dash as the final argument of `--refine`. Place the actual solver input in `solver.txt`, moments in `moments.csv` and shears in `shears.csv` in each level folder. Columns for shear are `case,element,type,section_count,Qx,Qy`. Supply every plate (type 44, one section) in each load case exactly once. Use tf/m for Q and tf m/m for M. Verify source model and result identity externally. IDs and row counts alone cannot authenticate a result file.
+- **Pressure transfer is experimental and opt-in.** For equivalent vertical nodal forces only, solve the consistent Q4 mass system for the original pressure coefficients using diagonal preconditioning. Integrate with 2 × 2 Gauss points for the mass and 8 × 8 per original cell for projection to the target. Preserve force and first moments and audit the serialized deck. The auxiliary field can be signed, oscillatory or locally larger than the inputs. It does not represent measured soil pressure. Nonmatching cell boundaries introduce quadrature error. Do not use this option to spread actual point forces or mixed loads without reviewing the source. Inspect `source-pressure.csv`, `pressure-loads.csv` and `transfer-balance.csv`. The point-load comparison files remain controls.
+- **Fixed lines.** Line 1 and 2 run along the input segment at plus and minus one band radius on its left normal. Line 3 crosses the midpoint over two radii. Point bearings use two diameters along local U and V. Coordinates and covered length are in metres. Only the part within the plate contributes. Coincident edges split their weight equally. Empty lines have NO_COVERAGE. Each output is a length average of the maximum absolute principal moment or the Euclidean shear magnitude. These invariant intensities do not give signed normal forces or integrated design resultants. Area means and individual element peaks are separate rows.
+- **Feedback.** Use the same symmetric percentage test on both steps. A STABLE result also requires the effective band size to fall by at least 5% per step. The percentage is a user-selected diagnostic tolerance. On the last step any Q measure exceeding tolerance, or insufficient resolution with a nonzero Q signal, selects that bearing. The refinement command rebuilds from the regular baseline and tests candidates against the measured L2 sizes. It first tries the union of the original and selected bands, then the selected bands alone. An exhausted search stops without exporting a poor mesh. Review `L3/shear-targets.txt` and solve L3 separately. The last window may show insufficient refinement in unselected regions, even if values change little.
+
+Regression results on suite v1 (26026 and 982933) match 0.29. The 2,000 primary meshes and 1,200 study levels were byte-identical. All 400 grading studies passed. Four acute-corner warnings remain severe. These geometry runs contain no solver data.
 
 ### Bearing resolution, corner blocks and automatic wings in 0.29
 
@@ -316,7 +336,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.29.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.30.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
