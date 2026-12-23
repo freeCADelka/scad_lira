@@ -115,6 +115,7 @@ namespace SmartMesher
             void SignedValues(Paving mesh,Deck deck,int[] ids,string dir,int level,int[] selected)
             {
                 var fields=ReadFields(deck,dir);
+                if(Radii!=null)Recovery(mesh,deck,ids,fields,selected,level);
                 foreach(int j in selected)
                 {
                     var cuts=mesh.SectionLines(mesh.strips[j-1]);

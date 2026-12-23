@@ -506,3 +506,12 @@ Stop after active cases	Остановить после текущих
 Choose a parent folder for a new benchmark directory.	Выберите папку, где будет создан каталог испытаний.
 Finished. Unexpected errors: {0}. See summary.md and results.csv.	Завершено. Непредвиденных ошибок — {0}. См. summary.md и results.csv.
 Stopped. Partial results remain in the output folder.	Остановлено. Промежуточные результаты оставлены в папке испытаний.
+Fit existing contact levels to walls (monitor IDs)	Сетка стен по готовым уровням (№ контроля)
+Fit wall contacts	Согласовать стены и плиту
+Offsets, m	Отступы, м
+Choose an empty destination for fitted levels.	Выберите пустую папку для новых уровней.
+Review interface.csv and transitions.csv before solving each loaded deck.	До расчёта проверьте общие узлы в interface.csv и переходы в transitions.csv.
+Select contacts and original forces.	Укажите контакты и исходные усилия.
+Use 2 to 16 different positive offsets in metres.	Задайте от 2 до 16 разных положительных отступов в метрах.
+Contour exceeds recovery halo.	Контур выходит за область восстановления.
+ All offsets passed: {0} of {1} groups.	 Все контуры прошли проверку в {0} из {1} групп.

@@ -1,5 +1,12 @@
 # Smart Mesher changes
 
+## 0.32.0 · Experimental preview
+
+Add shared wall contact grids, graded wall-end stations, optional solid
+wall geometry, a locally equilibrated transverse shear estimate and
+multi-offset convergence checks. Retain the original signed components,
+loads and reference geometry for comparison. Add 10 regression checks.
+
 ## 0.31.0 · Experimental preview
 
 Replace attributed vertical loads over rectangular contact patches. Add

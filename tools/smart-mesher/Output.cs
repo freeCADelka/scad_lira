@@ -262,6 +262,9 @@ namespace SmartMesher
                 if(args.Length>0 && args[0]=="benchmark")return Benchmark.CommandLine(args);
                 if(args.Length>0 && args[0]=="adapt"){Paving.Adapt(args);return 0;}
                 if(args.Length>0 && args[0]=="study-level"){Paving.StudyLevel(args);return 0;}
+                if(args.Length>0 && args[0]=="recover-check"){Console.WriteLine(Paving.RecoveryCheck(args));return 0;}
+                if(args.Length>0 && args[0]=="wall-volume"){Paving.WallVolume(args);return 0;}
+                if(args.Length>0 && args[0]=="wall-level"){Paving.WallLevel(args);return 0;}
                 if(args.Length>0 && args[0]=="contact-level"){Paving.ContactLevel(args);return 0;}
                 if(args.Length>0 && args[0]=="signed-check"){Console.WriteLine(Paving.SignedCheck(args));return 0;}
                 if(args.Length>0 && args[0]=="section-check"){Console.WriteLine(Paving.SectionCheck(args));return 0;}

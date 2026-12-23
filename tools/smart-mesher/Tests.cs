@@ -10,6 +10,35 @@ namespace SmartMesher
 {
     internal sealed partial class Paving
     {
+        internal static void EquilibriumChecks(Action<bool,string> check)
+        {
+            var a=new WeakCell(0,new[]{1,0,0,0},new[]{new V(0,0),new V(2,0),new V(2,1),new V(0,1)});
+            check(Math.Abs(a.Area-2)<1e-10 && (a.G[0]-new V(-.5,-1)).Len<1e-10,"Q4 area and integrated shape gradient on a 2 by 1 plate");
+            check(Math.Abs(a.S[0]-5.0/6)<1e-10 && Math.Abs(a.S.Take(4).Sum())<1e-10,"Analytic weak recovery operator and constant null mode");
+            var list=new List<WeakCell>{a};
+            check(Math.Abs(Multipliers(list,new[]{0.0,5})[1]-6)<1e-10 && Multipliers(list,new[]{0.0,0})[1]==0,
+                "Preserve an equilibrated shear and correct a nonzero nodal residual");
+            check(TipStation(0,6)==0 && Math.Abs(TipStation(6,6)-1)<1e-10 &&
+                TipStation(1,6)<1.0/6 && Math.Abs(TipStation(1,6)+TipStation(5,6)-1)<1e-10,"Symmetric refinement at wall ends");
+            var plan=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 24 0 24 20 0 20\nbearing 6 10 12 10 1.5\nbearing 12 10 18 10 1.5\ncross-field");
+            var job=plan.Paved;
+            for(int x=0;x<24;x++)for(int y=0;y<20;y++)
+                job.Quad(new V(x,y),new V(x+1,y),new V(x+1,y+1),new V(x,y+1));
+            job.finished=job.nodes.ToArray();
+            var walls=new List<WallRun>{new WallRun{A=new V(6,10),B=new V(12,10),W=2,Zone=1,Cuts={0,6}},
+                new WallRun{A=new V(12,10),B=new V(18,10),W=2,Zone=2,Cuts={0,6}}};
+            var log=job.AlignWalls(plan,walls,0,2).Skip(1).Select(line=>line.Split(',')).ToArray();
+            var one=log.Where(r=>r[0]=="1").Select(r=>r[3]);
+            check(one.Intersect(log.Where(r=>r[0]=="2").Select(r=>r[3])).Count()==3,"Connected straight walls reuse their full interface row");
+            check(log.All(r=>Math.Abs(Numbers.D(r[5])-9-Numbers.I(r[2]))<1e-8),"Interface nodes are on both wall faces and centreline");
+            var field=new ResultField{Q=job.quads.Select(q=>new V(-2,3)).ToArray(),Z=new double[job.nodes.Count]};
+            var deck=new Deck();
+            foreach(var q in job.quads)deck.Plates.Add(new[]{1}.Concat(q).ToArray());
+            deck.Cases.Add(1,new SortedDictionary<int,double>());
+            var fit=job.Reconstruct(new Dictionary<int,ResultField>{{1,field}},deck,Enumerable.Range(1,job.quads.Count).ToArray(),new[]{1,2});
+            check(fit[1].Q.All(q=>(q-new V(-2,3)).Len<1e-9),"Constant global shear survives a graded contact mesh");
+        }
+
         static void RerouteChecks(Action<bool,string> check)
         {
             // Deliberately turn an internal row in a 4 by 2 block. The
@@ -439,6 +468,12 @@ namespace SmartMesher
             }
             var signedCmd=new[]{"signed-check",dir,"5","1",Path.Combine(dir,"signed.csv")};
             Paving.SignedCheck(signedCmd);
+            var recovered=new[]{"recover-check",dir,"5","1","0.1,0.12",Path.Combine(dir,"recovered.csv")};
+            Paving.RecoveryCheck(recovered);
+            Test(File.ReadAllLines(recovered[5]).Count(line=>line.Contains("_all_contours,"))==4,"Separate all-offset gates per case for raw and recovered shears");
+            recovered[4]="0.1,0.1";
+            Reject(()=>Paving.RecoveryCheck(recovered),"different positive");
+            Reject(()=>Paving.WallVolume(new[]{"wall-volume",dir,"2","-1",dir}),"layer spacing");
             var signedRows=File.ReadAllLines(signedCmd[4]).Skip(1).Select(line=>line.Split(',')).ToArray();
             Test(signedRows.Count(r=>r[2].StartsWith("Mn_"))==4 && signedRows.Count(r=>r[2]=="box_error")==2,"Two signed diameters and independent control perimeter per case");
             string shearFile=Path.Combine(dir,"L2","shears.csv");
@@ -1809,6 +1844,7 @@ namespace SmartMesher
             Directory.CreateDirectory(root);
             try
             {
+                Paving.EquilibriumChecks(Test);
                 AdaptiveChecks(root);
                 FootprintChecks(root);
                 FieldChecks(root);

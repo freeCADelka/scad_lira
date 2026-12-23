@@ -14,6 +14,8 @@ namespace SmartMesher
         readonly TextBox ids=new TextBox{Name="Bearings"};
         readonly NumericUpDown tolerance=new NumericUpDown{Minimum=.1M,Maximum=99,Value=5,DecimalPlaces=1,Increment=.5M};
         readonly TextBox contacts=new TextBox{Name="Contacts"};
+        readonly CheckBox walls=new CheckBox{Name="SharedWalls"};
+        readonly TextBox offsets=new TextBox{Name="Offsets"};
         readonly CheckBox signed=new CheckBox{Name="Signed"};
         readonly CheckBox pressure=new CheckBox{Name="Pressure"};
         readonly CheckBox refine=new CheckBox{Name="RefineShear"};
@@ -65,7 +67,13 @@ namespace SmartMesher
             Item(signed,20,486,780,31);
             signed.CheckedChanged+=delegate{if(signed.Checked)refine.Checked=false;};
             refine.CheckedChanged+=delegate{if(refine.Checked)signed.Checked=false;};
-            Item(status,20,523,780,95);status.ForeColor=Output.Ink;
+            walls.Text=Ui.T("Fit existing contact levels to walls (monitor IDs)");
+            Item(walls,20,519,460,31);
+            Item(new Label{Text=Ui.T("Offsets, m")},483,524,105,30);
+            Item(offsets,589,517,205,30);
+            offsets.TextChanged+=delegate{if(offsets.Text.Trim().Length>0)signed.Checked=true;};
+            walls.CheckedChanged+=delegate{prepare.Text=Ui.T(walls.Checked?"Fit wall contacts":"Prepare three meshes");};
+            Item(status,20,553,780,77);status.ForeColor=Output.Ink;
             prepare.Text=Ui.T("Prepare three meshes");compare.Text=Ui.T("Check results");
             Item(prepare,20,633,365,45);Item(compare,404,633,394,45);
             prepare.Click+=delegate{Execute(true);};compare.Click+=delegate{Execute(false);};
@@ -80,7 +88,28 @@ namespace SmartMesher
             try
             {
                 Plan.Check(Directory.Exists(root),"Choose a study folder.");
-                if(build)
+                if(build && walls.Checked)
+                {
+                    Plan.Check(faces.Length>0 && paths[3].Text.Trim().Length>0,"Select contacts and original forces.");
+                    string zones=monitor.Text.Trim().Length>0?monitor.Text.Trim():ids.Text.Trim();
+                    using(var d=new FolderBrowserDialog{Description=Ui.T("Choose an empty destination for fitted levels.")})
+                    {
+                        if(d.ShowDialog(this)!=DialogResult.OK)return;
+                        string target=d.SelectedPath;
+                        Plan.Check(!Directory.EnumerateFileSystemEntries(target).Any(),"Choose an empty study folder.");
+                        int count=Directory.Exists(Path.Combine(root,"L3"))?4:3;
+                        for(int i=0;i<count;i++)
+                        {
+                            string level="L"+i;
+                            var cmd=new[]{"wall-level",Path.Combine(root,level),paths[3].Text.Trim(),faces,zones,Path.Combine(target,level)};
+                            status.Text=Ui.T("Fit wall contacts")+" "+level;
+                            await Task.Run(()=>Paving.WallLevel(cmd));
+                        }
+                        paths[4].Text=target;walls.Checked=false;signed.Checked=true;
+                        status.Text=Ui.T("Review interface.csv and transitions.csv before solving each loaded deck.");
+                    }
+                }
+                else if(build)
                 {
                     Plan.Check(!Directory.EnumerateFileSystemEntries(root).Any(),"Choose an empty study folder.");
                     for(int i=0;i<3;i++)
@@ -107,9 +136,10 @@ namespace SmartMesher
                     if(signed.Checked)
                     {
                         string zones=monitor.Text.Trim().Length>0?monitor.Text.Trim():ids.Text.Trim();
-                        var cmd=new[]{"signed-check",root,a[2],zones,output};
+                        bool recover=offsets.Text.Trim().Length>0;
+                        var cmd=recover?new[]{"recover-check",root,a[2],zones,offsets.Text.Trim(),output}:new[]{"signed-check",root,a[2],zones,output};
                         if(Directory.Exists(Path.Combine(root,"L3")))cmd=cmd.Concat(new[]{"--last"}).ToArray();
-                        status.Text=await Task.Run(()=>Paving.SignedCheck(cmd))+Environment.NewLine+output;
+                        status.Text=await Task.Run(()=>recover?Paving.RecoveryCheck(cmd):Paving.SignedCheck(cmd))+Environment.NewLine+output;
                     }
                     else if(monitor.Text.Trim().Length==0 && !refine.Checked)
                         status.Text=await Task.Run(()=>Paving.StudyCheck(a))+Environment.NewLine+output;

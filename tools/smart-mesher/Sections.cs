@@ -132,18 +132,32 @@ namespace SmartMesher
             public string Write(string path,double tol)
             {
                 var rows=new List<string>{"bearing,case,quantity,unit,u1,v1,u2,v2,length_m,h0_m,h1_m,h2_m,L"+First+",L"+(First+1)+",L"+(First+2)+",first_pct,last_pct,limit_pct,status"};
-                int stable=0;
+                int stable=0,allPass=0;
+                var contours=new Dictionary<Tuple<int,int,string>,bool>();
                 foreach(var pair in data.OrderBy(p=>p.Key))
                 {
                     var key=pair.Key;var a=pair.Value;var b=a[0];
                     var h=a.Select(x=>x.H).ToArray();var v=a.Select(x=>x.Value).ToArray();
                     bool line=key.Item3.Contains("line");
-                    Plan.Check(a.All(x=>Math.Abs(x.Length-b.Length)<1e-6),"Different section coverage.");
+                    Plan.Check(!line || a.All(x=>Math.Abs(x.Length-b.Length)<1e-6),"Different section coverage.");
                     string status=line && b.Length<=1e-8?"NO_COVERAGE":Stability(h,v,tol);
                     if(Signed && key.Item3.EndsWith("_peak"))
                         status=PeakRisk(h,v,data[Tuple.Create(key.Item1,key.Item2,key.Item3.Replace("_peak","_mean"))].Select(r=>r.Value).ToArray(),tol);
                     if(key.Item3.StartsWith("box_"))
-                        status=b.Length<0?"UNAVAILABLE":key.Item3=="box_error"?(v[2]>tol?"BALANCE_REVIEW":"WITHIN_LIMIT"):"DIAGNOSTIC";
+                        status=a.Any(o=>o.Length<0)?"UNAVAILABLE":key.Item3=="box_error"?(v[2]>tol?"BALANCE_REVIEW":"WITHIN_LIMIT"):"DIAGNOSTIC";
+                    if(key.Item3.StartsWith("raw_") || key.Item3.StartsWith("fit_"))
+                    {
+                        if(a.Any(o=>o.Length<0))status="UNAVAILABLE";
+                        else if(key.Item3.Contains("_error_"))status=v.All(x=>x<=tol)?"WITHIN_LIMIT":"BALANCE_REVIEW";
+                        else if(status=="STABLE" && data[Tuple.Create(key.Item1,key.Item2,key.Item3.Replace("_flux_","_error_"))].Any(o=>o.Value>tol))
+                            status="BALANCE_REVIEW";
+                    }
+                    if(key.Item3.Contains("_flux_"))
+                    {
+                        var group=Tuple.Create(key.Item1,key.Item2,key.Item3.Split('_')[0]);
+                        bool ok;
+                        contours[group]=(!contours.TryGetValue(group,out ok) || ok) && status=="STABLE";
+                    }
                     if(status=="STABLE")stable++;
                     if(key.Item3.StartsWith("Q_") && status!="NO_COVERAGE" &&
                         (DeltaPct(v[1],v[2])>tol || (h[2]>.95*h[1] && v.Any(x=>x>0))))Retry.Add(key.Item1);
@@ -152,9 +166,17 @@ namespace SmartMesher
                         (status=="UNAVAILABLE"?string.Join(",",h.Select(Numbers.F))+",,,,,,"+Numbers.F(tol):
                         string.Join(",",h.Concat(v).Concat(new[]{DeltaPct(v[0],v[1]),DeltaPct(v[1],v[2]),tol}).Select(Numbers.F)))+","+status);
                 }
+                foreach(var group in contours.OrderBy(p=>p.Key))
+                {
+                    if(group.Value)allPass++;
+                    var cols=new string[19];cols[0]=group.Key.Item1.ToString();cols[1]=group.Key.Item2.ToString();
+                    cols[2]=group.Key.Item3+"_all_contours";cols[17]=Numbers.F(tol);
+                    cols[18]=group.Value?"PASS":"REVIEW";rows.Add(string.Join(",",cols));
+                }
                 using(var sw=new StreamWriter(new FileStream(path,FileMode.CreateNew,FileAccess.Write)))
                     foreach(var line in rows)sw.WriteLine(line);
-                return Ui.F("Stable on both steps: {0} of {1}. Review the remaining rows in the CSV.",stable,data.Keys.Count(k=>!k.Item3.StartsWith("box_")))+
+                return Ui.F("Stable on both steps: {0} of {1}. Review the remaining rows in the CSV.",stable,data.Keys.Count(k=>!k.Item3.StartsWith("box_") && !k.Item3.Contains("_error_")))+
+                    (contours.Count==0?"":Ui.F(" All offsets passed: {0} of {1} groups.",allPass,contours.Count))+
                     " "+Ui.T("Shear refinement IDs")+": "+(Retry.Count==0?"—":string.Join(",",Retry.OrderBy(i=>i)));
             }
         }

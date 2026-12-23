@@ -62,8 +62,9 @@ namespace SmartMesher
             }
             return diff/x;
         }
-        void Grade(Plan plan,HashSet<int> seeds)
+        void Grade(Plan plan,HashSet<int> seeds,int strategy=0)
         {
+            bool wall=strategy!=0;
             bool split=seeds!=null;
             V[] p=finished;
             var val=new int[p.Length];
@@ -100,17 +101,19 @@ namespace SmartMesher
                 int[] q=quads[k]; ShapeCheck m;
                 Plan.Check(Measure(p,q,out m),"Inverted contour cell.");
                 flags[k]=m.Min<75-1e-7 || m.Max>105+1e-7;
+                if(wall)flags[k]=false;
+                if(wall && q.Any(i=>rim[i]))foreach(int i in q)fixedNode[i]=true;
                 if(!split && (flags[k] || m.Ratio>1.53))active.UnionWith(q);
             }
             if(!split)foreach(var pair in pairs)if(GradePair(p,pair.Item1,pair.Item2,fixedNode,1.35,false)>0)
             {active.UnionWith(pair.Item1);active.UnionWith(pair.Item2);}
-            for(int n=0;n<(split?6:3);n++)active.UnionWith(active.SelectMany(i=>adj[i]).ToArray());
+            for(int n=0;n<(wall?2:split?6:3);n++)active.UnionWith(active.SelectMany(i=>adj[i]).ToArray());
             for(int i=0;i<p.Length;i++)fixedNode[i]|=!active.Contains(i);
             // Refine from actual cuts only. A high angle on an unrelated
             // opening must not trigger redistribution around its corners.
             pairs.RemoveAll(pair=>pair.Item1.All(i=>fixedNode[i]) && pair.Item2.All(i=>fixedNode[i]));
             var cells=Enumerable.Range(0,quads.Count).Where(k=>quads[k].Any(i=>!fixedNode[i])).ToArray();
-            if(split)
+            if(split && !wall)
             {
                 for(int pass=0;pass<28;pass++)
                 foreach(int i in active)
@@ -125,15 +128,15 @@ namespace SmartMesher
                     }
                 }
             }
-            var fans=active.Where(i=>!fixedNode[i] && val[i]!=4).ToDictionary(i=>i,i=>strips.Where(b=>StripDistance(b,p[i])<b[4]+.6).ToArray());
+            var fans=active.Where(i=>strategy!=1 && !fixedNode[i] && val[i]!=4).ToDictionary(i=>i,i=>strips.Where(b=>StripDistance(b,p[i])<b[4]+.6).ToArray());
             // Rebuild the list periodically as the smoothing front moves.
             // h = sqrt(area). Reserve headroom for the solver coordinate grid.
             var jumps=new List<Tuple<int[],int[]>>();
-            for(int pass=0;pass<1560;pass++)
+            for(int pass=0;pass<(strategy==1?850:wall?1250:1560);pass++)
             {
                 double worst=0;
                 if(pass%50==0)jumps=pairs.Where(pair=>GradePair(p,pair.Item1,pair.Item2,fixedNode,1.32,false)>0).ToList();
-                foreach(var pair in jumps)worst=Math.Max(worst,GradePair(p,pair.Item1,pair.Item2,fixedNode,split?1.39:1.47,true));
+                foreach(var pair in jumps)worst=Math.Max(worst,GradePair(p,pair.Item1,pair.Item2,fixedNode,split && !wall?1.39:1.47,true));
                 foreach(var pair in fans)
                 {
                     int i=pair.Key;
@@ -141,8 +144,8 @@ namespace SmartMesher
                     {
                         V a=new V(band[0],band[1]),d=new V(band[2]-a.x,band[3]-a.y);
                         V normal=p[i]-a-d*Math.Max(0,Math.Min(1,Dot(p[i]-a,d)/Math.Max(Dot(d,d),1e-20)));
-                        double gap=band[4]+.15*adj[i].Min(j=>(p[j]-p[i]).Len)-normal.Len;
-                        if(gap>0 && normal.Len>1e-8)p[i]+=normal*(gap/normal.Len);
+                        double gap=band[4]+(strategy>=3?.006:wall?.015:.15)*adj[i].Min(j=>(p[j]-p[i]).Len)-normal.Len;
+                        if(gap>0 && normal.Len>1e-8)p[i]+=normal*((strategy==4?Math.Min(.40,.004/Math.Max(1e-10,gap)):wall?.6:1)*gap/normal.Len);
                     }
                 }
                 foreach(int k in cells)
@@ -150,13 +153,13 @@ namespace SmartMesher
                     int[] q=quads[k];
                     // Keep the 75–105 degree objective where possible. Relax
                     // only persistent misses, progressively narrowing the slack.
-                    if(pass>=125 && pass%100==25 && pass<1300)
+                    if(wall ? (pass==100 || pass==180 || pass==240) : (pass>=125 && pass%100==25 && pass<1300))
                     {
                         ShapeCheck m;Plan.Check(Measure(p,q,out m),"Inverted contour cell.");
-                        double gap=(pass<1200?Math.Pow((1225-pass)/1100.0,2)*4:0);
+                        double gap=wall?(pass==100?1:pass==180?.2:0):(pass<1200?Math.Pow((1225-pass)/1100.0,2)*4:0);
                         if(m.Min<75-gap || m.Max>105+gap)flags[k]=true;
                     }
-                    double limit=(flags[k]?30:14.985)*Math.PI/180;
+                    double limit=(wall && pass>=430?30:flags[k]?30:14.985)*Math.PI/180;
                     int small=0,big=0;double lo=double.MaxValue,hi=0;
                     for(int j=0;j<4;j++)
                     {
@@ -176,7 +179,7 @@ namespace SmartMesher
                         if(!fixedNode[i])p[i]+=di*scale;
                         worst=Math.Max(worst,Math.Abs(err));
                     }
-                    const double ratio=1.599;
+                    double ratio=strategy>=3?1.598:1.599;
                     if(hi<=lo*ratio)continue;
                     int s=q[small],t=q[(small+1)%4],l=q[big],r=q[(big+1)%4];
                     V ds=(p[t]-p[s])*(1/lo),dl=(p[r]-p[l])*(1/hi);
