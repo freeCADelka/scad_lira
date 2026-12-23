@@ -2,9 +2,47 @@
 
 # Smart Mesher
 
-**Experimental preview 0.30.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.31.0 · Windows x64** · [Published Windows ZIP · 0.22.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 578 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 588 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Physical contact loads and signed sections in 0.31
+
+**Scope.** Transfer known vertical contributions from the original force deck through fully covered rectangular patches. Compare signed section resultants, peak trends and a local vertical balance on horizontal Q4 meshes. This is an experimental diagnostic. It does not derive wall forces from an image, model lift-off or certify a structure.
+
+#### Contact replacement
+
+Open **Adaptive mesh → Local convergence**. Supply the original equivalent forces and the optional contact CSV. This overrides the pressure-only selection. Use an empty study folder for new levels. For a controlled comparison, `contact-level` reuses a pressure or original-load level and retains its exact mesh, restraint and spring layout. Use a separate output directory per level. Solve the new loaded deck, then export its own result tables.
+
+```text
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE IDS LEVEL NEW_FOLDER --contacts ORIGINAL.txt CONTACTS.csv
+smart-mesher contact-level EXISTING_LEVEL ORIGINAL.txt CONTACTS.csv NEW_FOLDER
+smart-mesher section-check ROOT 5 IDS NEW.csv --refine MESH SOLVER ORIGINAL.txt CONTACTS.csv
+smart-mesher signed-check ROOT 5 IDS NEW.csv [--last]
+```
+
+The contact CSV uses decimal points, single-line records, no quotes and this exact header.
+
+```csv
+part,kind,case,u1,v1,u2,v2,width_m,force_tf,source_node,contribution_tf
+1,W,1,0.3,0.5,0.7,0.5,0.4,1,3,1
+```
+
+- A positive part ID identifies one rectangle. W, C and P denote wall, column and pier. The two local UV points in metres define the centre line from end face to end face. The width is perpendicular to it. Split variable distributions into physical subpatches before use. The example assumes source node 3 at (0.5, 0.5) m.
+- Repeat the total signed force in tf on each row of that part and case. Enter each original node once per part and case with its attributable signed contribution. Do not copy the full nodal load for each overlapping contact. Missing part/case contributions stay in the residual. Supply the decomposition from the source analysis. The tool cannot infer it from nodal totals. Check for duplicate physical patches and consistency of signs before use.
+- Require the contributions to reproduce the part resultant and both first moments at its centre. Subtract them once from the source before pressure recovery. Clip each rectangle against target cells. Integrate their Q4 shape functions over the intersection using three quadrature points per triangle of the integration polygon. The finite element mesh remains all-quad. Assume uniform pressure within each part. Check coverage, centroid, total force and moments. An uncovered part or an eccentric resultant is rejected. Unspecified forces follow the existing equivalent pressure path.
+- Review `contact-audit.csv`, `contact-weights.csv`, `source-pressure.csv` (residual pressure), `pressure-loads.csv` (combined nodal loads) and `transfer-balance.csv`. The two load input hashes are bound into the study metadata.
+
+#### Signed checks and balance
+
+Choose **Signed sections and balance** and enter the monitor IDs. Supply the [0.30 tables](#fixed-sections-equivalent-loads-and-shear-feedback-in-030) plus `displacements.csv` with columns `load_case_id,node_id,x_raw,y_raw,z_raw`, in metres, once per node and case. The first three levels use L0–L2. Use `--last` for L1–L3. Keep the original result axes. Do not use globally transformed or user-aligned plate output. The tool assumes X1 from node 1 to 2, Y1 to its left, positive Z up. It uses the unrounded geometric directions. See the [LIRA plate force conventions](https://lira.land/public_private/lira/2019/book_lirasapr_the_basics_2019.pdf#page=141).
+
+- The positive normal points left along each directed line in the CSV. Resolve it in local plate axes, then integrate nᵀMn (tf m) and Q·n (tf). Reversing the normal changes the sign of shear only. The signed quantities can cancel or change sign. Inspect absolute differences for small resultants.
+- The rectangular control boundary extends one band radius on both sides and past each end. Compare downward nodal forces inside or on the rectangle minus positive upward spring reactions with the inward signed shear integral. The relative error uses the larger absolute value as denominator. The check is unavailable for an incomplete perimeter, no included nodes or a fixed vertical DOF inside. A plate value at a single section approximates the field as piecewise constant. This diagnostic can have a large discrepancy despite small global solver residuals. Changing the contour changes which nodes contribute.
+- A rising peak above the relative threshold on both steps with a stable area mean and sufficient step reduction triggers POSSIBLE_SINGULARITY. This is a screening heuristic. An oscillating peak can still be mesh sensitive. Do not infer a mathematical singularity or accept a design from the flag.
+- New shear-driven L3 candidates must also keep the rim review count at or below L2. A frozen historical level can exceed this limit and should be treated as a comparison only. The feedback action uses the magnitude checks. Signed checks are independent.
+
+Regression tests include signed normal reversal, force and first-moment conservation, a rotated contact, rejection of clipped and eccentric contacts, synthetic peak histories and signed control lines. Both repeated geometry suites matched all 3,200 prior mesh files. The solver-independent benchmark does not test contact physics.
 
 ### Fixed sections, equivalent loads and shear feedback in 0.30
 
@@ -336,7 +374,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.30.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.31.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 

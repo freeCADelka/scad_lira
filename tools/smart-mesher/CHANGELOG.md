@@ -1,5 +1,12 @@
 # Smart Mesher changes
 
+## 0.31.0 · Experimental preview
+
+Replace attributed vertical loads over rectangular contact patches. Add
+signed line resultants, local vertical balance and a peak growth screen.
+Keep a frozen-mesh comparison mode. Reject new shear-driven meshes with
+more perimeter warnings than the preceding L2 mesh.
+
 ## 0.30.0 · Experimental preview
 
 Add fixed-line checks for principal moment and shear magnitudes, optional

@@ -13,6 +13,8 @@ namespace SmartMesher
         readonly TextBox[] paths=new TextBox[5];
         readonly TextBox ids=new TextBox{Name="Bearings"};
         readonly NumericUpDown tolerance=new NumericUpDown{Minimum=.1M,Maximum=99,Value=5,DecimalPlaces=1,Increment=.5M};
+        readonly TextBox contacts=new TextBox{Name="Contacts"};
+        readonly CheckBox signed=new CheckBox{Name="Signed"};
         readonly CheckBox pressure=new CheckBox{Name="Pressure"};
         readonly CheckBox refine=new CheckBox{Name="RefineShear"};
         readonly TextBox monitor=new TextBox{Name="Monitor"};
@@ -24,7 +26,7 @@ namespace SmartMesher
             property=prop;loadCase=lc;
             Text=Ui.T("Local convergence…");
             Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterParent;
-            ClientSize=new Size(822,671);FormBorderStyle=FormBorderStyle.FixedDialog;
+            ClientSize=new Size(822,702);FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=false;MinimizeBox=false;BackColor=Color.White;
             var headings=new[]{"Contour plan (.mesh)","Previous mesh.lira.txt","LIRA solver input (.txt)","Original loads (optional)","Study folder"};
             var defaults=new[]{plan,mesh,solver,original,""};
@@ -55,16 +57,24 @@ namespace SmartMesher
             Item(new Label{Text=Ui.T("Monitor IDs (optional)")},20,404,217,30);
             Item(monitor,246,402,194,30);
             Item(new Label{Text=Ui.T("For sections, add shears.csv to each level.")},450,404,350,55);
-            Item(status,20,468,780,123);status.ForeColor=Output.Ink;
+            Item(new Label{Text=Ui.T("Contact CSV (optional)")},20,452,216,30);
+            Item(contacts,246,450,500,30);
+            var pick=new Button{Text="…"};Item(pick,752,448,49,32);
+            pick.Click+=delegate{using(var f=new OpenFileDialog{Filter="CSV|*.csv"})if(f.ShowDialog()==DialogResult.OK)contacts.Text=f.FileName;};
+            signed.Text=Ui.T("Signed sections and balance (add displacements.csv, raw K44 axes only)");
+            Item(signed,20,486,780,31);
+            signed.CheckedChanged+=delegate{if(signed.Checked)refine.Checked=false;};
+            refine.CheckedChanged+=delegate{if(refine.Checked)signed.Checked=false;};
+            Item(status,20,523,780,95);status.ForeColor=Output.Ink;
             prepare.Text=Ui.T("Prepare three meshes");compare.Text=Ui.T("Check results");
-            Item(prepare,20,604,365,45);Item(compare,404,604,394,45);
+            Item(prepare,20,633,365,45);Item(compare,404,633,394,45);
             prepare.Click+=delegate{Execute(true);};compare.Click+=delegate{Execute(false);};
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!prepare.Enabled)e.Cancel=true;};
         }
         void Item(Control c,int x,int y,int w,int h){c.SetBounds(x,y,w,h);Controls.Add(c);}
         async void Execute(bool build)
         {
-            string root=paths[4].Text.Trim();
+            string root=paths[4].Text.Trim(),faces=contacts.Text.Trim();
             foreach(Control c in Controls)if(!(c is Label))c.Enabled=false;
             UseWaitCursor=true;
             try
@@ -79,7 +89,12 @@ namespace SmartMesher
                         var a=new[]{"study-level",paths[0].Text.Trim(),paths[1].Text.Trim(),paths[2].Text.Trim(),
                             property.ToString(),loadCase.ToString(),ids.Text.Trim(),i.ToString(),Path.Combine(root,"L"+i)};
                         Plan.Check(!pressure.Checked || paths[3].Text.Trim().Length>0,Ui.T("Pressure requires original loads."));
-                        if(paths[3].Text.Trim().Length>0)a=a.Concat(new[]{pressure.Checked?"--pressure":"--original",paths[3].Text.Trim()}).ToArray();
+                        if(faces.Length>0)
+                        {
+                            Plan.Check(paths[3].Text.Trim().Length>0,Ui.T("Pressure requires original loads."));
+                            a=a.Concat(new[]{"--contacts",paths[3].Text.Trim(),faces}).ToArray();
+                        }
+                        else if(paths[3].Text.Trim().Length>0)a=a.Concat(new[]{pressure.Checked?"--pressure":"--original",paths[3].Text.Trim()}).ToArray();
                         await Task.Run(()=>Paving.StudyLevel(a));
                     }
                     status.Text=Ui.T("Three meshes prepared. Check shapes before solving. Use the refined levels for comparison only.");
@@ -89,7 +104,14 @@ namespace SmartMesher
                     string output=Path.Combine(root,"convergence-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".csv");
                     var a=new[]{"study-check",root,Numbers.F((double)tolerance.Value),output};
                     status.Text=Ui.T("Checking solver inputs and plate moments…");
-                    if(monitor.Text.Trim().Length==0 && !refine.Checked)
+                    if(signed.Checked)
+                    {
+                        string zones=monitor.Text.Trim().Length>0?monitor.Text.Trim():ids.Text.Trim();
+                        var cmd=new[]{"signed-check",root,a[2],zones,output};
+                        if(Directory.Exists(Path.Combine(root,"L3")))cmd=cmd.Concat(new[]{"--last"}).ToArray();
+                        status.Text=await Task.Run(()=>Paving.SignedCheck(cmd))+Environment.NewLine+output;
+                    }
+                    else if(monitor.Text.Trim().Length==0 && !refine.Checked)
                         status.Text=await Task.Run(()=>Paving.StudyCheck(a))+Environment.NewLine+output;
                     else
                     {
@@ -98,6 +120,7 @@ namespace SmartMesher
                         if(Directory.Exists(Path.Combine(root,"L3")))cmd=cmd.Concat(new[]{"--last"}).ToArray();
                         else if(refine.Checked)cmd=cmd.Concat(new[]{"--refine",paths[1].Text.Trim(),paths[2].Text.Trim(),
                             paths[3].Text.Trim().Length==0?"-":paths[3].Text.Trim()}).ToArray();
+                        if(cmd.Length==9 && faces.Length>0)cmd=cmd.Concat(new[]{faces}).ToArray();
                         status.Text=await Task.Run(()=>Paving.SectionCheck(cmd))+Environment.NewLine+output;
                     }
                 }

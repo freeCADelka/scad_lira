@@ -1,4 +1,6 @@
 EN → RU	RU → EN
+Contact CSV (optional)	Контакты CSV (необяз.)
+Signed sections and balance (add displacements.csv, raw K44 axes only)	Усилия со знаком и баланс (нужен displacements.csv, исходные оси КЭ 44)
 Equivalent loads only: recover pressure from original TXT	Эквивалентные нагрузки · восстановить давление из TXT
 Prepare L3 if shear changes	При изменении Q создать L3
 Monitor IDs (optional)	Зоны контроля (необяз.)

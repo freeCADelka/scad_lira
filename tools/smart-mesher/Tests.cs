@@ -399,6 +399,48 @@ namespace SmartMesher
                 File.ReadAllLines(Path.Combine(pressure[8],"pressure-loads.csv")).Length>2,"Pressure projection is opt-in and recorded");
             Test(File.ReadAllLines(Path.Combine(pressure[8],"transfer-balance.csv")).Skip(1).All(r=>Math.Abs(Numbers.D(r.Split(',')[6]))<1e-7),
                 "Pressure projection preserves signed totals and first moments");
+            var normal=Paving.NormalForces(.6,.8,4,1,-2,3,-4);
+            Test(Near(normal[0],.16) && Near(normal[1],-1.4),"Signed normal bending, twisting and shear transformation");
+            var reversed=Paving.NormalForces(-.6,-.8,4,1,-2,3,-4);
+            Test(Near(normal[0],reversed[0]) && Near(normal[1],-reversed[1]),"Reverse normal changes shear sign only");
+            Test(Paving.PeakRisk(h,new[]{10.0,12,16},new[]{3.0,3,3},5)=="POSSIBLE_SINGULARITY" &&
+                Paving.PeakRisk(h,new[]{10.0,8,16},new[]{3.0,3,3},5)=="REVIEW","Distinguish growth from an oscillating peak");
+            string faces=Path.Combine(dir,"contacts.csv");
+            string header="part,kind,case,u1,v1,u2,v2,width_m,force_tf,source_node,contribution_tf\n";
+            File.WriteAllText(faces,header+"1,W,1,0.3,0.5,0.7,0.5,0.4,1,3,1\n2,P,2,0.4,0.4,0.6,0.6,0.2,-2,3,-2\n");
+            var faceCmd=new[]{"contact-level",pressure[8],a[3],faces,dir+"-faces"};
+            Paving.ContactLevel(faceCmd);
+            Test(SolvedMesh.Digest(Path.Combine(pressure[8],"mesh.lira.txt"))==SolvedMesh.Digest(Path.Combine(faceCmd[4],"mesh.lira.txt")) &&
+                File.ReadAllLines(Path.Combine(faceCmd[4],"contact-weights.csv")).Skip(1).GroupBy(line=>line.Split(',')[0]).All(g=>Near(1,g.Sum(line=>Numbers.D(line.Split(',')[2])))),
+                "Frozen mesh and unit contact weights for rotated and straight rectangles");
+            Test(File.ReadAllLines(Path.Combine(faceCmd[4],"transfer-balance.csv")).Skip(1).All(r=>Math.Abs(Numbers.D(r.Split(',')[6]))<1e-7),
+                "Contact replacement preserves resultant and both first moments");
+            var faceLevel=pressure.Take(9).Concat(new[]{"--contacts",a[3],faces}).ToArray();
+            faceLevel[8]=dir+"-contact-study";
+            Paving.StudyLevel(faceLevel);
+            Test(File.ReadAllLines(Path.Combine(faceLevel[8],"study.txt"))[7].StartsWith("contact:") &&
+                File.ReadAllLines(Path.Combine(faceLevel[8],"contact-audit.csv")).Length==3,
+                "Contact study binds both inputs and records one row per part and case");
+            faceCmd[4]=dir+"-bad-face";
+            File.WriteAllText(faces,header+"1,C,1,0.2,0.5,0.7,0.5,0.4,1,3,1\n");
+            Reject(()=>Paving.ContactLevel(faceCmd),"first moments");
+            File.WriteAllText(faces,header+"1,C,1,-0.5,0.5,1.5,0.5,0.4,1,3,1\n");
+            Reject(()=>Paving.ContactLevel(faceCmd),"fully covered");
+            Test(!Directory.Exists(faceCmd[4]),"Reject clipped and eccentric contacts without an export");
+            for(int i=0;i<3;i++)
+            {
+                string folder=Path.Combine(dir,"L"+i);
+                int n=MomentTrend.Records(File.ReadAllText(Path.Combine(folder,"solver.txt")),4).Count();
+                using(var sw=new StreamWriter(Path.Combine(folder,"displacements.csv")))
+                {
+                    sw.WriteLine("load_case_id,node_id,x_raw,y_raw,z_raw");
+                    for(int lc=1;lc<=2;lc++)for(int k=1;k<=n;k++)sw.WriteLine(lc+","+k+",0,0,0");
+                }
+            }
+            var signedCmd=new[]{"signed-check",dir,"5","1",Path.Combine(dir,"signed.csv")};
+            Paving.SignedCheck(signedCmd);
+            var signedRows=File.ReadAllLines(signedCmd[4]).Skip(1).Select(line=>line.Split(',')).ToArray();
+            Test(signedRows.Count(r=>r[2].StartsWith("Mn_"))==4 && signedRows.Count(r=>r[2]=="box_error")==2,"Two signed diameters and independent control perimeter per case");
             string shearFile=Path.Combine(dir,"L2","shears.csv");
             File.AppendAllText(shearFile,"1,1,44,1,3,4\n");
             sectionArgs[4]=Path.Combine(dir,"bad-section.csv");

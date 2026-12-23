@@ -91,6 +91,7 @@ namespace SmartMesher
                     {
                         var f=new double[originalUV.Length];
                         foreach(var pair in original.Cases[lc])if(original.Owner[pair.Key]==property)f[pair.Key]=pair.Value;
+                        if(Removed!=null)for(int i=0;i<f.Length;i++)f[i]-=Removed[lc][i];
                         var pressure=Recover(cells,mass,f);
                         for(int i=0;i<f.Length;i++)if(original.Owner[i]==property)sw.WriteLine(Line(lc,i+1,pressure[i]));
                         field.Add(pressure);forces.Add(new double[uv.Length]);
@@ -109,14 +110,14 @@ namespace SmartMesher
                     });
                 using(var sw=new StreamWriter(Path.Combine(dir,"pressure-loads.csv")))
                 {
-                    sw.WriteLine("case,node,point_tf,pressure_tf,change_tf");
+                    sw.WriteLine(FrozenContacts?"case,node,previous_tf,combined_tf,change_tf":"case,node,point_tf,pressure_tf,change_tf");
                     for(int j=0;j<cases.Length;j++)
                     {
                         var dst=result.Cases[cases[j]];
                         for(int i=0;i<uv.Length;i++)
                         {
                             double point;dst.TryGetValue(i,out point);
-                            double value=forces[j][i];
+                            double value=forces[j][i]+(Applied==null?0:Applied[cases[j]][i]);
                             Plan.Check(!double.IsNaN(value) && !double.IsInfinity(value),"Invalid recovered force.");
                             sw.WriteLine(Line(cases[j],i+1,point,value,value-point));
                             if(value==0)dst.Remove(i);else dst[i]=value;

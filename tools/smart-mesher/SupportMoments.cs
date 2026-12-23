@@ -25,6 +25,11 @@ namespace SmartMesher
         // Clip the convex bearing polygon to one counter-clockwise quad.
         static double Overlap(V[] polygon,V[] quad)
         {
+            var piece=ClipContact(polygon,quad);
+            return piece.Length<3?0:Math.Max(0,Area(piece));
+        }
+        static V[] ClipContact(V[] polygon,V[] quad)
+        {
             for(int j=0;j<4 && polygon.Length>=3;j++)
             {
                 V origin=quad[j],side=quad[(j+1)%4]-origin;
@@ -39,7 +44,7 @@ namespace SmartMesher
                 }
                 polygon=next.ToArray();
             }
-            return polygon.Length<3?0:Math.Max(0,Area(polygon));
+            return polygon;
         }
         sealed class RegionMoment
         {

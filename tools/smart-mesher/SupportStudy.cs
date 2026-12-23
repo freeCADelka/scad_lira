@@ -27,8 +27,8 @@ namespace SmartMesher
         public static void StudyLevel(string[] args){StudyLevel(args,null);}
         static void StudyLevel(string[] args,int[] retry)
         {
-            Plan.Check(args.Length==9 || (args.Length==11 && (args[9]=="--original" || args[9]=="--pressure")),
-                "smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE BEARING_IDS LEVEL NEW_FOLDER [--original ORIGINAL.txt | --pressure EQUIVALENT.txt]");
+            Plan.Check(args.Length==9 || (args.Length==12 && args[9]=="--contacts") || (args.Length==11 && (args[9]=="--original" || args[9]=="--pressure")),
+                "smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE BEARING_IDS LEVEL NEW_FOLDER [--original ORIGINAL.txt | --pressure EQUIVALENT.txt | --contacts EQUIVALENT.txt CONTACTS.csv]");
             var plan=Plan.Load(args[1],"plan");
             int prop=Numbers.I(args[4]),lc=Numbers.I(args[5]),level=Numbers.I(args[7]);
             Plan.Check(plan.Paved!=null && !plan.Paved.HasFaces && prop>0 && lc>0 && level>=0 && (retry==null?level<=2:level==3),
@@ -38,7 +38,9 @@ namespace SmartMesher
             int[] ids;Grid source;
             var old=Previous(plan,args[2],args[3],prop,out ids,out source);
             var transfer=new Transfer(old,prop,args[2],args[3],lc);
-            if(args.Length==11){transfer.UseOriginal(args[10],plan);transfer.Pressure=args[9]=="--pressure";}
+            bool contact=args.Length==12;
+            string faceHash=contact?SolvedMesh.Digest(args[11]):null;
+            if(args.Length>=11){transfer.UseOriginal(args[10],plan);transfer.Pressure=args[9]!="--original";}
             Paving job=CopyPlate(old);
             transfer.Pin(job);
             var prior=job.Inspect(plan);
@@ -55,7 +57,7 @@ namespace SmartMesher
                 Grid reference;int[] numbers;
                 var prev=Previous(Plan.Load(args[1],"plan"),Path.Combine(l2,"mesh.lira.txt"),
                     Path.Combine(l2,"solver.txt"),prop,out numbers,out reference);
-                job=ShearStep(job,prev,plan,selected,retry,ref grid);
+                job=ShearStep(job,prev,plan,selected,retry,prev.Evaluate(reference,0,0,false).Review[0],ref grid);
                 grid.Result.Notes.Add("Additional refinement compared to L2 for unstable shear at bearings "+string.Join(",",retry)+".");
             }
             else if(level>0)job=LocalStep(job,plan,selected,level,ref grid);
@@ -75,10 +77,15 @@ namespace SmartMesher
                 File.WriteAllLines(Path.Combine(dir,"transitions-before.csv"),prior.Rows);
                 File.WriteAllLines(Path.Combine(dir,"transitions.csv"),job.Inspect(plan).Rows);
                 File.WriteAllLines(Path.Combine(dir,"rounded-review.csv"),score.Rows);
+                if(contact)
+                {
+                    transfer.Contacts(args[11],dir,job,job.finished);
+                    Plan.Check(faceHash==SolvedMesh.Digest(args[11]),"Contact table changed.");
+                }
                 transfer.Export(dir,job,grid);
                 File.WriteAllLines(Path.Combine(dir,"study.txt"),new[]{level.ToString(),prop.ToString(),lc.ToString(),args[6],
                     SolvedMesh.Digest(args[1]),SolvedMesh.Digest(args[2]),SolvedMesh.Digest(args[3]),
-                    args.Length==11?(transfer.Pressure?"pressure:":"")+SolvedMesh.Digest(args[10]):"-",SolvedMesh.Digest(Path.Combine(dir,"mesh.lira.txt")),
+                    contact?"contact:"+SolvedMesh.Digest(args[10])+":"+faceHash:args.Length==11?(transfer.Pressure?"pressure:":"")+SolvedMesh.Digest(args[10]):"-",SolvedMesh.Digest(Path.Combine(dir,"mesh.lira.txt")),
                     SolvedMesh.Digest(Path.Combine(dir,"loaded.lira.txt")),SolvedMesh.Digest(Path.Combine(dir,"source.mesh"))});
             });
         }
@@ -125,7 +132,7 @@ namespace SmartMesher
                 "Clearance checks failed.");
         }
 
-        static Paving ShearStep(Paving baseline,Paving previous,Plan plan,int[] selected,int[] retry,ref Grid grid)
+        static Paving ShearStep(Paving baseline,Paving previous,Plan plan,int[] selected,int[] retry,int rimLimit,ref Grid grid)
         {
             double[] target=previous.BandSizes(retry);
             string reason="No graded shear mesh.";
@@ -137,8 +144,10 @@ namespace SmartMesher
                 {
                     var next=SplitRows(baseline,plan,zones,portion,ref trial);
                     next.GradeReport(plan,3,false);
+                    var rating=next.Evaluate(trial,0,0,false);
+                    Plan.Check(rating.Review[0]<=rimLimit,"More perimeter warnings than on L2.");
                     Plan.Check(next.quads.Count>previous.quads.Count && next.quads.Count<=120000 &&
-                        next.Evaluate(trial,0,0,false).Severity.Sum()==0,"Invalid shear refinement size or shape.");
+                        rating.Severity.Sum()==0,"Invalid shear refinement size or shape.");
                     double[] sizes=next.BandSizes(retry);
                     Plan.Check(sizes.Zip(target,(s,t)=>s<=t*.95).All(ok=>ok),"Insufficient resolution at a selected bearing.");
                     trial.Result.Notes.Add("Shear refinement from baseline. Fraction "+Numbers.F(portion)+". Targets (m) "+string.Join(", ",sizes.Select(Numbers.F))+".");

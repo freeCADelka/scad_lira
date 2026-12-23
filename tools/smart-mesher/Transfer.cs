@@ -477,12 +477,14 @@ namespace SmartMesher
                     "Property "+property+". Cases: "+input.Cases.Count+". Restraint nodes: "+check.Fixed.Count+". Vertical springs: "+check.Springs.Count+".",
                     "Selected spring field: "+(totalK>0?"uniform by Q4 tributary area, total stiffness conserved.":"none."),
                     "Fz follows the input record sign. Mx = y Fz, My = -x Fz about the global origin.",
+                    FrozenContacts?"Frozen geometry. See source-pressure.csv for residual pressure and pressure-loads.csv for combined loads.":
                     original==null?"Selected XYZ restored from the matched mesh before interpolation. Both coordinate bases are reported.":
                         (Pressure?"Consistent pressure projection. See source-pressure.csv and pressure-loads.csv. Direct and sequential files are point-load controls only. transfer-forces.csv excludes the pressure plate.":"Direct projection.")+" Selected forces and balance use original XYZ. Other properties and all restraints and springs use the current model. transfer-map.csv covers current geometry only.",
-                    "See transfer-forces.csv for local redistribution. Sum contribution_tf only. Source and target totals can repeat.",
+                    FrozenContacts?"The frozen geometry, springs, restraints and other plates are retained.":"See transfer-forces.csv for local redistribution. Sum contribution_tf only. Source and target totals can repeat.",
                     "Readback passed. Verify actual solver input, reactions and local results after import.",
                     SolvedMesh.Digest(Path.Combine(dir,"loaded.lira.txt"))+"  loaded.lira.txt"});
-                if(original!=null)File.AppendAllLines(Path.Combine(dir,"transfer.txt"),new[]{
+                if(Applied!=null)File.AppendAllLines(Path.Combine(dir,"transfer.txt"),new[]{originalHash+"  original load source","Contact contributions replaced once. See contact-audit.csv and contact-weights.csv."});
+                if(original!=null && Applied==null)File.AppendAllLines(Path.Combine(dir,"transfer.txt"),new[]{
                     originalHash+"  original load source",
                     "Compare direct and sequential loads in projection-delta.csv and support-loads.csv. Bearing regions may overlap. Nodal sums are not support reactions."});
             }

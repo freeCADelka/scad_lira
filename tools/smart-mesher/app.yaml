@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "smart-mesher",
   "name": "Smart Mesher",
-  "description": "Check section intensities, project equivalent pressure, refine for unstable shear, check local resolution at every selected bearing, rebuild obtuse corners, select graded wing layouts, benchmark 1,000 synthetic plans, generate quadrilateral meshes, grade local refinements, compare local moments across three meshes, reroute rows near supports, align skew wings with a cross field, adapt to plate moments, fit wall, column and pier outlines, transfer nodal forces and audit contact coverage.",
+  "description": "Transfer contact loads, integrate signed forces, check local balance and peak growth, project equivalent pressure, refine for unstable shear, check local resolution at every selected bearing, rebuild obtuse corners, select graded wing layouts, benchmark 1,000 synthetic plans, generate quadrilateral meshes, grade local refinements, compare local moments across three meshes, reroute rows near supports, align skew wings with a cross field, adapt to plate moments, fit wall, column and pier outlines, transfer nodal forces and audit contact coverage.",
   "categories": [
     "structural",
     "bim",
@@ -10,7 +10,7 @@
   ],
   "type": "desktop",
   "status": "experimental",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "license": "Apache-2.0",
   "language": [
     "c#"
