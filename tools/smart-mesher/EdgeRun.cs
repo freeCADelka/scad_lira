@@ -41,7 +41,7 @@ namespace SmartMesher
         public static List<EdgeRun> Scan(Grid f,bool keepCells=false)
         {
             var runs=new List<EdgeRun>();
-            if(f.Input.Paved!=null)
+            if(f.Input.Paved!=null || f.CornerBlocks)
             {
                 var exposed=new Dictionary<long,Tuple<Cell,int>>();
                 foreach(var c in f.Cells)
@@ -58,7 +58,7 @@ namespace SmartMesher
                 foreach(var pair in exposed.Values)
                 {
                     var c=pair.Item1;int i=pair.Item2;
-                    var a=c.Corners[i];var b=c.Corners[(i+1)%4];
+                    var points=c.Points();var a=points[i];var b=points[(i+1)%4];
                     double x=b[0]-a[0],y=b[1]-a[1],length=Math.Sqrt(x*x+y*y);
                     var run=new EdgeRun{Face="Q"+(i+1),Z=f.Input.Z,End=length,Length=length,Segment=i};
                     if(keepCells)run.Cells=new List<Cell>{c};

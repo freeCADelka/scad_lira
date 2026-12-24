@@ -280,6 +280,13 @@ namespace SmartMesher
                         else Array.Copy(saved,p,p.Length);
                     }
                 }
+                if(source.WingStrategy=="structured")
+                {
+                    // Alignment must leave the structured mesh usable as L0.
+                    mesh.finished=p;
+                    try{mesh.GradeReport(plan,0,false);}
+                    catch(InvalidDataException){Array.Copy(start,p,p.Length);best=before;}
+                }
                 int changed=Enumerable.Range(0,p.Length).Count(i=>(start[i]-p[i]).Len>1e-9);
                 for(int i=0;i<p.Length;i++)rounded[i]=Rounded(World(plan,p[i]));
                 for(int k=0;k<q.Length;k++)
@@ -300,7 +307,9 @@ namespace SmartMesher
                         "Cross field changed a protected zone.");
                     if(mesh.HasFaces)mesh.InspectFaces(output,null,null,true);
                 }
+                if(output!=source)output.Result.Notes.AddRange(source.Result.Notes);
                 output.Field=this;
+                output.WingTrials=source.WingTrials;output.WingStrategy=source.WingStrategy;
                 if(owner!=null)owner.finished=saved;
                 output.Result.Notes.Add("Cross field in local axes. Fixed connectivity. See directions.csv and field-check.csv. Nodes moved: "+changed+".");
                 return output;

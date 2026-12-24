@@ -2,9 +2,223 @@
 
 # Smart Mesher
 
-**Experimental preview 0.22.0 · Windows x64** · [Download Windows ZIP](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.22.0/SmartMesher-windows-x64-0.22.0.zip) · [Verify download](../../downloads/SHA256.md)
+**Experimental preview 0.32.0 · Windows x64** · [Download Windows ZIP · 0.32.0](https://github.com/freeCADelka/scad_lira/releases/download/smart-mesher-v0.32.0/SmartMesher-windows-x64-0.32.0.zip) · [Verify download](../../downloads/SHA256.md)
 
-The development build passes 486 automated checks, including cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+The development build passes 598 automated checks, including benchmark reproducibility, independent case dimensions, adjacent size limits, local moment comparisons, transition rerouting, cross-field alignment, fitted footprints, strip connectivity, priority zones, direct projection of original forces, bearing-zone integration, adaptive subdivision, precision-aware transition placement, spring integration and the Windows interface. The portable package contains the desktop and console applications and synthetic examples.
+
+### Shared wall meshes and transverse shear recovery in 0.32
+
+Use **Adaptive mesh → Local convergence** with an existing contact study as the source, the same original force deck and contact table, and the monitor IDs for straight walls. Select **Fit existing contact levels to walls**, then choose a new destination. Inspect each level before solving. For postprocessing, enable signed checks and enter comma-separated offsets in metres, using a decimal point. Leave the offsets empty for the previous signed checks.
+
+```text
+smart-mesher wall-level CONTACT_LEVEL ORIGINAL.txt CONTACTS.csv WALL_IDS NEW_FOLDER [--diagnostic]
+smart-mesher wall-volume LEVEL HEIGHT_M MAX_STEP_M NEW_FOLDER
+smart-mesher recover-check ROOT 5 IDS 0.34,0.44,0.54 NEW.csv [--last]
+```
+
+- **Wall mesh.** The selected straight bearing axes must be covered by constant-width W patches. Collinear chains with matching end and start points use one block. The search walks opposite sides of actual adjacent Q4s. It selects a continuous grid with matching end rows and a station at every load break. A symmetric sinusoidal spacing law concentrates existing rows toward the ends. No extra nodes are created in the slab. The operation needs sufficiently refined source levels. It does not repair an under-resolved topology, handle branching interfaces or model separation.
+- **Guards.** Fixed points and the entire outer and opening rim cell rows stay fixed. Interior deformation spreads through ten rings. The original full and rounded shape checks and adjacent growth limits apply. Three placement trials vary clearance, aspect reserve and movement damping. A normal export requires no support transitions. A failed trial produces no level. The diagnostic switch allows transitions and omits the repulsion step. Never combine diagnostic and regular levels. A frozen comparison can inherit a worse rim on a finer source level. Compare perimeter warnings across levels before adopting a mesh.
+- **Interface.** Read interface.csv as bearing, row, column, slab node (one-based), U and V in metres. Optional wall-volume extrudes the fitted grid in global +Z to wall-nodes.csv and wall-hex.csv, sharing the base and joint nodes by ID. Height and maximum vertical spacing are user inputs. This geometry export assigns no stiffness. The LIRA study remains a plate with equivalent loads. Adding loaded walls to that deck can double count their forces. The volume tool checks base faces and connectivity, not intersections with other structures or suitability for analysis.
+- **Recovery.** For raw K44 data as below, recover the smallest change in the quadrature-weighted L2 norm subject to local vertical equilibrium. With B the integrated gradient test operator, solve the Q4 gradient Gram system for multipliers with residual f_down + Kz uz − BQ. Use 2×2 quadrature and conjugate gradients with a diagonal preconditioner (relative residual target 1e-11). Add the multiplier gradient to the raw field, then use its cell mean for line and area comparisons. The fit includes free interior nodes within four bearing radii of the selected axes. Excluded nodes have zero multiplier. Results depend on the selected set. Weak equilibrium at quadrature points does not imply exact contour equilibrium of the cell means.
+- **Interpretation.** Original Q and Qn rows remain unchanged. Qr denotes recovered magnitudes, Qrn denotes recovered signed line integrals. Use 2–16 distinct positive offsets no larger than 2.5 bearing radii. For every raw or fit flux the normal points inward. A pass requires a decreasing effective step (at least 5% each time), both flux changes within tolerance, and local imbalance within tolerance on all three levels. An uncovered box cannot pass. The all_contours row requires every offset to pass separately. This diagnostic shares data with the recovery operator and is not an independent solver or a design check. Never substitute recovered values for an unverified raw peak.
+- **Checks.** Run build.cmd test. Tests cover a rectangular element with known gradients, a constant shear patch, a nonzero residual, coincident joint nodes and repeated offsets. Repeat the two geometry benchmarks described below. Those standard inputs do not exercise wall loads or recovery. Engineering review is pending.
+
+### Physical contact loads and signed sections in 0.31
+
+**Scope.** Transfer known vertical contributions from the original force deck through fully covered rectangular patches. Compare signed section resultants, peak trends and a local vertical balance on horizontal Q4 meshes. This is an experimental diagnostic. It does not derive wall forces from an image, model lift-off or certify a structure.
+
+#### Contact replacement
+
+Open **Adaptive mesh → Local convergence**. Supply the original equivalent forces and the optional contact CSV. This overrides the pressure-only selection. Use an empty study folder for new levels. For a controlled comparison, `contact-level` reuses a pressure or original-load level and retains its exact mesh, restraint and spring layout. Use a separate output directory per level. Solve the new loaded deck, then export its own result tables.
+
+```text
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE IDS LEVEL NEW_FOLDER --contacts ORIGINAL.txt CONTACTS.csv
+smart-mesher contact-level EXISTING_LEVEL ORIGINAL.txt CONTACTS.csv NEW_FOLDER
+smart-mesher section-check ROOT 5 IDS NEW.csv --refine MESH SOLVER ORIGINAL.txt CONTACTS.csv
+smart-mesher signed-check ROOT 5 IDS NEW.csv [--last]
+```
+
+The contact CSV uses decimal points, single-line records, no quotes and this exact header.
+
+```csv
+part,kind,case,u1,v1,u2,v2,width_m,force_tf,source_node,contribution_tf
+1,W,1,0.3,0.5,0.7,0.5,0.4,1,3,1
+```
+
+- A positive part ID identifies one rectangle. W, C and P denote wall, column and pier. The two local UV points in metres define the centre line from end face to end face. The width is perpendicular to it. Split variable distributions into physical subpatches before use. The example assumes source node 3 at (0.5, 0.5) m.
+- Repeat the total signed force in tf on each row of that part and case. Enter each original node once per part and case with its attributable signed contribution. Do not copy the full nodal load for each overlapping contact. Missing part/case contributions stay in the residual. Supply the decomposition from the source analysis. The tool cannot infer it from nodal totals. Check for duplicate physical patches and consistency of signs before use.
+- Require the contributions to reproduce the part resultant and both first moments at its centre. Subtract them once from the source before pressure recovery. Clip each rectangle against target cells. Integrate their Q4 shape functions over the intersection using three quadrature points per triangle of the integration polygon. The finite element mesh remains all-quad. Assume uniform pressure within each part. Check coverage, centroid, total force and moments. An uncovered part or an eccentric resultant is rejected. Unspecified forces follow the existing equivalent pressure path.
+- Review `contact-audit.csv`, `contact-weights.csv`, `source-pressure.csv` (residual pressure), `pressure-loads.csv` (combined nodal loads) and `transfer-balance.csv`. The two load input hashes are bound into the study metadata.
+
+#### Signed checks and balance
+
+Choose **Signed sections and balance** and enter the monitor IDs. Supply the [0.30 tables](#fixed-sections-equivalent-loads-and-shear-feedback-in-030) plus `displacements.csv` with columns `load_case_id,node_id,x_raw,y_raw,z_raw`, in metres, once per node and case. The first three levels use L0–L2. Use `--last` for L1–L3. Keep the original result axes. Do not use globally transformed or user-aligned plate output. The tool assumes X1 from node 1 to 2, Y1 to its left, positive Z up. It uses the unrounded geometric directions. See the [LIRA plate force conventions](https://lira.land/public_private/lira/2019/book_lirasapr_the_basics_2019.pdf#page=141).
+
+- The positive normal points left along each directed line in the CSV. Resolve it in local plate axes, then integrate nᵀMn (tf m) and Q·n (tf). Reversing the normal changes the sign of shear only. The signed quantities can cancel or change sign. Inspect absolute differences for small resultants.
+- The rectangular control boundary extends one band radius on both sides and past each end. Compare downward nodal forces inside or on the rectangle minus positive upward spring reactions with the inward signed shear integral. The relative error uses the larger absolute value as denominator. The check is unavailable for an incomplete perimeter, no included nodes or a fixed vertical DOF inside. A plate value at a single section approximates the field as piecewise constant. This diagnostic can have a large discrepancy despite small global solver residuals. Changing the contour changes which nodes contribute.
+- A rising peak above the relative threshold on both steps with a stable area mean and sufficient step reduction triggers POSSIBLE_SINGULARITY. This is a screening heuristic. An oscillating peak can still be mesh sensitive. Do not infer a mathematical singularity or accept a design from the flag.
+- New shear-driven L3 candidates must also keep the rim review count at or below L2. A frozen historical level can exceed this limit and should be treated as a comparison only. The feedback action uses the magnitude checks. Signed checks are independent.
+
+Regression tests include signed normal reversal, force and first-moment conservation, a rotated contact, rejection of clipped and eccentric contacts, synthetic peak histories and signed control lines. Both repeated geometry suites matched all 3,200 prior mesh files. The solver-independent benchmark does not test contact physics.
+
+### Fixed sections, equivalent loads and shear feedback in 0.30
+
+**Purpose.** Check the same physical lines across three meshes, compare pressure transfer with direct point projection and prepare one further mesh where shear remains sensitive. All new operations are local. The solver is external. An engineer must review the load idealization and interpret the results. No code-compliance check is performed.
+
+Open **Adaptive mesh → Local convergence**. Leave pressure recovery off for concentrated loads. Enter monitor IDs to include the shear tables and section checks. The monitor list can include bearings outside the original refinement set. Enable the L3 option to build one additional mesh after checking L0, L1 and L2. Solve the new mesh and repeat the check to see L1 through L3.
+
+```text
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE IDS LEVEL ROOT/L0 --pressure ORIGINAL.txt
+smart-mesher section-check ROOT 5 MONITOR_IDS sections.csv
+smart-mesher section-check ROOT 5 MONITOR_IDS selection.csv --refine MESH SOLVER ORIGINAL.txt
+smart-mesher section-check ROOT 5 MONITOR_IDS last.csv --last
+```
+
+- Generate L0, L1 and L2 separately, matching LEVEL and the output folder. Follow the [local study workflow](#graded-local-convergence-in-025). Use one transfer method throughout. For a study without an original TXT use a dash as the final argument of `--refine`. Place the actual solver input in `solver.txt`, moments in `moments.csv` and shears in `shears.csv` in each level folder. Columns for shear are `case,element,type,section_count,Qx,Qy`. Supply every plate (type 44, one section) in each load case exactly once. Use tf/m for Q and tf m/m for M. Verify source model and result identity externally. IDs and row counts alone cannot authenticate a result file.
+- **Pressure transfer is experimental and opt-in.** For equivalent vertical nodal forces only, solve the consistent Q4 mass system for the original pressure coefficients using diagonal preconditioning. Integrate with 2 × 2 Gauss points for the mass and 8 × 8 per original cell for projection to the target. Preserve force and first moments and audit the serialized deck. The auxiliary field can be signed, oscillatory or locally larger than the inputs. It does not represent measured soil pressure. Nonmatching cell boundaries introduce quadrature error. Do not use this option to spread actual point forces or mixed loads without reviewing the source. Inspect `source-pressure.csv`, `pressure-loads.csv` and `transfer-balance.csv`. The point-load comparison files remain controls.
+- **Fixed lines.** Line 1 and 2 run along the input segment at plus and minus one band radius on its left normal. Line 3 crosses the midpoint over two radii. Point bearings use two diameters along local U and V. Coordinates and covered length are in metres. Only the part within the plate contributes. Coincident edges split their weight equally. Empty lines have NO_COVERAGE. Each output is a length average of the maximum absolute principal moment or the Euclidean shear magnitude. These invariant intensities do not give signed normal forces or integrated design resultants. Area means and individual element peaks are separate rows.
+- **Feedback.** Use the same symmetric percentage test on both steps. A STABLE result also requires the effective band size to fall by at least 5% per step. The percentage is a user-selected diagnostic tolerance. On the last step any Q measure exceeding tolerance, or insufficient resolution with a nonzero Q signal, selects that bearing. The refinement command rebuilds from the regular baseline and tests candidates against the measured L2 sizes. It first tries the union of the original and selected bands, then the selected bands alone. An exhausted search stops without exporting a poor mesh. Review `L3/shear-targets.txt` and solve L3 separately. The last window may show insufficient refinement in unselected regions, even if values change little.
+
+Regression results on suite v1 (26026 and 982933) match 0.29. The 2,000 primary meshes and 1,200 study levels were byte-identical. All 400 grading studies passed. Four acute-corner warnings remain severe. These geometry runs contain no solver data.
+
+### Bearing resolution, corner blocks and automatic wings in 0.29
+
+**Acceptance criteria.** Preserve the input plan, shrink the effective step in every selected bearing by at least 5% at each of two stages, and reduce severe cells without relaxing any quality limits. Steps are in metres. The shape and growth tests are geometric. They do not establish convergence of moments or transverse shear.
+
+- **Bearing studies.** For plans outside the bent-strip path, try 18–38% of selected paths at L1 and 52–100% at L2. Each trial starts from L0 and must improve on the preceding accepted level at every selected band. If the search is exhausted, the study stops. More rows can change the loading interpolation and the peaks outside the requested bands.
+- **Steep polygons.** For one eligible obtuse corner on a single unloaded plate without holes, replace a support-free patch with three conforming blocks. Remove one boundary station per straight leg and keep both interior interfaces fixed. Retain the old patch if shape, contour, precision or quality checks fail. Acute physical corners remain flagged. No input vertex is cut off.
+- **Automatic layout.** The primary wing search now scores a continuous-row mesh alongside the existing candidates, including the rounded mesh. It can reuse graded rows at L0. This option is restricted to eligible six-sided strips without holes, fitted faces or pinned plate nodes. Cross-field alignment can fall back to the graded layout.
+
+| Suite v1 | Version | Built | Clean | Review only | Severe plans | Grading passed | Insufficient |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 26026 | 0.28 | 1,000 | 821 | 175 | 4 | 157 | 43 |
+| 26026 | 0.29 | 1,000 | 821 | 177 | 2 | 200 | 0 |
+| 982933 | 0.28 | 1,000 | 826 | 169 | 5 | 162 | 38 |
+| 982933 | 0.29 | 1,000 | 826 | 172 | 2 | 200 | 0 |
+
+Repeat the [paired benchmark checks](#projecting-wings-in-027) using the same two seeds and suite v1. The 100 eligible wings selected continuous rows. Their primary review cell count fell from 6,576 to 572. Across all plans the perimeter review count fell from 3,462 to 2,669 and the support review count from 782 to 705. All five obtuse cases passed the severity screen. Four acute corners remain severe. Both suites have already informed development. They are regression sets, not fresh validation data. No structural solver runs are included in these counts.
+
+### Adaptive wing grading and steep corners in 0.28
+
+**Goal.** Recover previously unsupported geometry without changing the source polygons, bearing coordinates or quality categories. Run a three-level resolution study on skew wings. A completed export can carry severe warnings. Review individual cells before any analysis.
+
+Open **Adaptive mesh → Local convergence** or run the [study-level commands](#graded-local-convergence-in-025). The primary mesh remains separate. For a six-vertex bent strip with a horizontal base, two vertical returns and three oblique edges, the study can rebuild the baseline without interior fans. The plan must have no opening, fitted faces or pinned plate nodes. Other supported inputs use the earlier grading path. The new path uses only geometry and selected bearing IDs. It does not use solved moments to determine the local step.
+
+- **L0** creates continuous quadrilateral rows using discrete harmonic smoothing. Corners stay fixed. Other boundary stations can move along the straight segments. The baseline uses the original plate area and primary cell count to set the characteristic size, preserving the contour while replacing connectivity. Check the actual spacing at both ends of a bend. Large cells can remain outside the selected bands.
+- **L1 and L2** trace opposite-edge paths intersecting selected bands. Trial fractions range from 16% to 32% at L1 and from 47% to 92% at L2. Each trial starts from L0. L2 reproduces the accepted L1 step for comparison. Reject a trial if it fails the shape, grading or transition checks, or if any selected band misses a 5% decrease from the preceding level. Effective size is the average of the square root of cell area weighted by cell overlap with the band. Continuous rows and smoothing can affect unselected spans.
+- **Steep polygon runs.** For segmented inclined runs up to 40° from local U, redistribute interior nodes with the boundary and support cells fixed. The preliminary sizing pass allows more variation within the mapped band. Final mesh checks still apply. The previous minimum-angle rejection now has one explicit exception for fixed boundary corners. A physical angle from 50° to 60° can be exported for inspection. A corner over 120° can also remain in one cell. The 59.99–120.01° severity screen remains unchanged. See the element IDs in `report.md` and inspect the shape in `quality.csv`.
+- **Rotated faces.** A failed first fit can retry with a finer step and a flexible transition around the fixed faces. Positive corners, fitted face and axis coverage, and rounded-coordinate checks remain mandatory.
+
+| Suite v1 | Version | Primary meshes | Refused | Severe Q4 | Grading passed | Insufficient | Stopped |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 26026 | 0.27 | 996 | 4 | 0 | 107 | 43 | 50 |
+| 26026 | 0.28 | 1,000 | 0 | 4 | 157 | 43 | 0 |
+| 982933 | 0.27 | 993 | 7 | 0 | 112 | 38 | 50 |
+| 982933 | 0.28 | 1,000 | 0 | 5 | 162 | 38 | 0 |
+
+All 1,989 shared primary cases retained the same shape metrics and counts. Of the 11 additional exports, two fitted plans had no severe cells. Nine slopes had one severe corner each, including four acute and five obtuse corners. All 100 previous wing stops passed both steps across 334 bands. Median L0 to L2 step reduction was 31.3%. The 81 remaining insufficient studies were outside the new wing path. These figures describe the two previously inspected synthetic sets. They do not measure solver accuracy.
+
+After the [paired benchmark checks](#projecting-wings-in-027), run `python scripts/verify_wings.py After` on each 0.28 folder. The optional verifier independently clips exported cells against the input bands, compares the measured sizes to the reported values and checks adjacent growth in full and rounded coordinates. See `wing-audit.csv`, with one row per level. Paired CSV files now include all three level counts and the sizes by bearing in metres.
+
+### Projecting wings in 0.27
+
+**Goal.** Reduce distorted quadrilaterals where a convex projecting wing meets an orthogonal core. Preserve the contour, openings, conformity and corner orientation. Use the same input coordinates, step in metres and thresholds as 0.26. This automatic search applies to supported `contour` caps without fitted faces. Other meshing modes keep their existing paths.
+
+The program compares 13 layouts and smoothing policies, including the unsmoothed reference after initial conditioning. It tries rows parallel to the outside edge or the seam, different offsets and pitches, a corner split and, for five-sided caps, three quadrilateral blocks sharing the core stations. Up to four more seam layouts are tested if strong distortions remain. Interior nodes may move in two directions. Sliding on straight exterior segments keeps corner and opening coordinates fixed. An invalid layout is discarded. If none pass, the build fails. A valid mesh can still contain flagged cells.
+
+**Selection.** Each element counts once if flagged at full or rounded solver precision. The lowest tuple wins, in this order.
+
+1. Severe count anywhere, then on the boundary, then at bearings away from the boundary.
+2. Weighted review count (9 per boundary cell, 6 per other bearing cell and 1 per span cell).
+3. Boundary review count, total review count, then number of quads. Ties keep the earlier layout.
+
+These are program heuristics. Lower aggregate counts can hide a local increase. Review both protected zones on individual projects. The export includes `wing-options.csv` with pre-alignment scores and the chosen strategy. Cross-field alignment runs afterwards when enabled. Use `quality.csv` for final geometry. Benchmark runs include `strategy`, `attempts` and `meshes/ID-options.csv`.
+
+**Paired regression on Windows x64.** Each row covers 1,000 synthetic plans. Rim and support columns count flagged cells and can overlap. Severe counts were identical at both precisions.
+
+| Seed | Version | Built | Clean | Review only | Severe plans | Severe Q4 | Flagged Q4 | Rim | Support |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 26026 | 0.26 | 996 | 821 | 136 | 39 | 180 | 36,654 | 1,860 | 519 |
+| 26026 | 0.27 | 996 | 821 | 175 | 0 | 0 | 35,592 | 1,673 | 436 |
+| 982933 | 0.26 | 993 | 826 | 135 | 32 | 120 | 27,287 | 1,612 | 379 |
+| 982933 | 0.27 | 993 | 826 | 167 | 0 | 0 | 26,202 | 1,429 | 336 |
+
+The second seed was reserved before evaluation. Both sets use suite v1 and have disjoint local plan records. All 100 wing plans had fewer flags but still required review. Boundary flags increased on 26026/0045, 26026/0665 and 982933/0865. Support flags increased on 26026/0285, 26026/0925 and 982933/0765. The other 1,900 results were unchanged. Both versions refused nine slopes outside the polygon profile and two fitted-face builds with inverted cells. Of 400 grading studies, 219 met both resolution steps, 81 fell short and all 100 wing studies stopped at the clearance guard. Primary mesh improvements do not establish force convergence or validate a building design.
+
+To reproduce, run the benchmark with each executable into separate folders using the same seed. Run the independent verifier on each folder once, then join verified exports by ID using Python from the repository root. The comparison rejects missing audits, changed inputs or different steps. Use a new CSV path for each run.
+
+```text
+python scripts/verify_benchmark.py Before
+python scripts/verify_benchmark.py After
+python scripts/compare_benchmark.py Before After pairs.csv
+```
+
+### Geometry benchmark in 0.26
+
+Open **Adaptive mesh → Mesh benchmark**. Choose a seed and partition, then a parent folder. Run locally with up to six workers. Allow about 2 GB of disk space. Cancel between cases. Partial results stay on disk. A completed run has `summary.md`.
+
+```text
+smart-mesher.exe benchmark NewRun 26026 all
+smart-mesher.exe benchmark NewDev 26026 development
+smart-mesher.exe benchmark NewControl 26026 holdout
+```
+
+Suite v1 uses integer seeds from 0 to 1,000,000 (default 26026) and a separate .NET Framework random stream for each ID. IDs 0001–0800 are development plans. IDs 0801–1000 are a fixed 20% holdout within each family, including H and comb outlines, additional holes and steeper edges. Keep this split fixed for regression comparisons. Once inspected, use a fresh seed and independently sourced plans for future blind testing. No user models, network, solver processes or model training are involved.
+
+| Family | Count | Features |
+|---|---:|---|
+| Rectangle | 100 | Point, line and intersecting bearing bands |
+| Returns | 200 | L, U, T, Z, H and comb plans |
+| Skew | 200 | Ridges, valleys, skew quadrilaterals and projecting wings |
+| Openings | 200 | Multiple shafts, recessed edges and courtyards |
+| Supports | 200 | Offset grids, crossing walls, fitted columns and rotated piers |
+| Combined | 100 | Recesses, sloping returns, multiple voids and guides |
+
+Read inputs from `plans/ID.mesh`. Coordinates and step are in metres, angles in degrees. Use the step in `results.csv` with local grading and auto direction for polygon plans. The contour inputs contain the cross-field flag. Primary geometry is exported in `meshes/ID.txt` as LIRA TXT for inspection only. These unrestrained slabs have no loads. Rows are appended in completion order. Join by ID. Rim and support flags may overlap.
+
+- **CLEAN** has no primary shape flags. **REVIEW** has flags but no severe cells. **SEVERE** means an angle below 59.99° or above 120.01°, or a longest-to-shortest side ratio above 2.5. Primary flags use full precision. **REJECTED** is an input, build or validation refusal. **ERROR** is an unexpected failure (CLI exit 3). Check the stage and reason.
+- The 200 cases using bearing bands also exercise the three-level geometry path from the previous release, without transfer or analysis. Inspect available exports under `levels/ID-Ln.txt`. **REFINED** requires more cells and at least a 5% drop in effective size at every band on each step. **INSUFFICIENT** misses that test. **STOPPED** fails a study guard. **NA** is outside this profile. Band sizes in columns h0_m through h2_m follow input order. Passing these checks says nothing about force convergence.
+- An optional independent check from the source repository uses Python 3, NumPy and Shapely 2. Run `python scripts/verify_benchmark.py NewRun` once. It reads the saved geometry, checks the domain, directed edge pairing, boundary and holes, area, elevation, corner orientation, cell counts and shape metrics, and writes `independent.csv`. An OK row means geometry checks and reported severe counts agree. Severe cells are still listed.
+
+**Historical 0.26 result, seed 26026, Windows x64.** 996 primary exports, 821 clean, 136 review, 39 severe and 4 rejected at the polygon slope limit. All 39 severe cases were projecting wings. Of 200 band studies, 107 met both local resolution steps, 43 had insufficient refinement and all 50 wing studies stopped at the clearance checks. These are synthetic geometry regressions, with deliberately challenging cases. They do not measure accuracy or success rates on real buildings.
+
+### Graded local convergence in 0.25
+
+Open **Adaptive mesh → Local convergence**. Use a contour plan with `bearing` records, a matching plate mesh and its LIRA solver TXT. Use the same property and reference case as in the adaptive window. Where available, supply the original force deck to avoid repeated interpolation. Enter one-based bearing numbers in plan order, separated by commas. Choose an empty folder and prepare the three levels. The study uses the transfer profile for separate horizontal Q4 plates, vertical nodal forces, restraints and optional uniform-area vertical springs. Fitted-face plans are outside this mode.
+
+For the new bent-strip profile, follow the [0.28 grading rules](#adaptive-wing-grading-and-steep-corners-in-028) for steps 1 and 2. Steps 3 and 4 apply to both profiles.
+
+1. **L0** first tries to clear irregular vertices from bearing bands. A five-cell fan can use progressive relaxation of one soft constraint at a time. The grade pass keeps the original boundary vertices, connectivity and restraints. It may redistribute interior nodes beyond the selected bearings to repair inherited long cells. A successful shift does not remove a fan from the mesh. Inspect final locations in `transitions.csv`. The local counts in `clearance.csv` precede grading.
+2. **L1 and L2** start independently from L0. Choose 13% and 41% (rounded up) of the opposing-edge paths touching the requested zones. Rank by local coverage and penalize adjacent cuts. The paths may extend to the boundary to keep complete quad edges. Redistribute nodes within six edge rings of actual cuts, permit tangential motion along straight boundary segments, preserve corners and restraints, and project size, aspect and angle constraints. A local target does not guarantee local-only changes or sufficient refinement. The 120,000-cell and LIRA material limits still apply.
+3. **Check geometry before solving.** `grading.csv` reports the longest/shortest side and the larger/smaller adjacent h, where h is the square root of the cell area in m². The study rejects ratios above 1.6 and 1.5 respectively (numerical tolerance 1e-8), both locally and after rounding world coordinates to 0.00001 m. These are experimental mesh targets. Angles outside 75–105° still warrant review. To remove a fan, L0 may accept up to five extra bearing warnings per cleared support vertex. Total extra warnings cannot exceed the number of originally elongated cells. Perimeter warnings must not increase on L0. These trade-offs can increase the number of angular warnings. Refinements must pass the hard checks and must not add support transitions. A failed check stops that level. Choose other bearings or repair the source mesh before retrying.
+4. Solve each `loaded.lira.txt` separately. In each level folder place the corresponding actual solver input as `solver.txt` and the complete plate result table as `moments.csv`. Use the header `case,element,type,section_count,Mx,My,Mxy` with one section per plate, all load cases and consistent units. Open the same study folder and choose **Check results**. The app does not invoke LIRA. Match each CSV to its run carefully. The CSV schema carries no solver-run identity.
+
+```text
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE 1,2 0 ROOT/L0 [--original ORIGINAL.txt]
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE 1,2 1 ROOT/L1 [--original ORIGINAL.txt]
+smart-mesher study-level PLAN.mesh MESH SOLVER PROPERTY CASE 1,2 2 ROOT/L2 [--original ORIGINAL.txt]
+smart-mesher study-check ROOT 5 NEW.csv
+```
+
+The checker matches input digests, coordinates, connectivity, cases, stiffnesses, restraints and forces with allowances for TXT rounding. It rejects repeated result files, missing rows, inconsistent coverage and severe geometric defects. For each fixed band, compute the larger absolute principal moment from Mx, My and Mxy. Compare its area-weighted mean and the maximum over intersecting cells. Use the overlap area as the weight for both the mean and the effective size h (weighted mean of the square root of the full cell area in m²). The moment units follow the solver table. This check covers plate moments only.
+
+For each step the percentage is 100 × |a − b| / max(|a|, |b|), with equal values giving zero. Each step must reduce h by at least 5%. The separate moment tolerance defaults to 5% and is adjustable. **STABLE** means both changes are within tolerance. **LAST_STEP_ONLY** means only the second change is within tolerance. **REVIEW** indicates a failed final step. **NO_SIGNAL** and **INSUFFICIENT_REFINEMENT** do not establish stability. These are screening rules. They give no bound on discretization error or structural adequacy.
+
+### Transition rerouting in 0.23
+
+Open **Adaptive mesh** and choose **Structured mesh with transition rerouting**. This optional mode enables cross-field alignment. It requires the standard structured layout, a compatible near-rectangular opening and bearing records. For the CLI add `--reroute` last. To compare against 0.22, repeat the same job with a different output folder and omit only `--reroute`.
+
+```text
+smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER --structured --cross-field --reroute
+```
+
+For load transfer insert `--transfer` and optionally `--original ORIGINAL.txt` before `--structured`. The refinement, opening block and first field pass run as in 0.22. The next step can **change connectivity**. A five-cell interior vertex near a support starts a search for two adjacent 2×2 blocks. An alternate internal row reconnects eight quads around a twelve-edge loop. The algorithm tries several offsets towards the span, relaxes positions and scores local shape, support transitions and fit to the original direction field. It then recomputes the field and aligns only the affected neighbourhoods. The row changes keep the node and cell counts, first boundary row and pinned nodes of the aligned structured mesh. The earlier refinement and opening replacement can change IDs.
+
+Each accepted patch must reduce the number of irregular interior vertices inside the bearing bands, without increasing the count in any individual band. The search rejects new near misses outside the bands within the larger of 0.02 mm and 12% of the shortest incident edge at candidate evaluation. It checks full and five-decimal solver precision, rejects severe shapes and requires non-increasing support and total review counts. Individual cells can still become worse. These are geometric heuristics. The search stops at 128 trials and skips neighbourhoods larger than 1,600 nodes. Unsupported patterns and rejected candidates leave the existing rows in place. Fine and fitted-face refinement do not support this operation.
+
+* `transitions-before.csv` and `transitions.csv` list interior nodes whose incident quad count differs from four, in local and global metres. Compare the zone counts and locations. A row change can replace the irregular node with a different one.
+* `reroute.csv` lists the old and new row endpoints (one-based node IDs) and local counts before and after each change. Patches can overlap. Use the complete transition tables for totals. A header alone indicates zero accepted operations. `field-check.csv` describes the final field pass only.
+* Regenerate loads and springs, verify the exported restraints and repeat the solve. Compare moments over the same physical regions. The same element number can now identify a different area. Fewer geometric flags do not establish better force accuracy or mesh convergence.
 
 ### Cross field for skew wings in 0.22
 
@@ -160,7 +374,7 @@ In `adaptive-options.csv`, the selected row has `selected=1`. Rim includes openi
 
 Open [wings.mesh](wings.mesh) in the desktop app or run the CLI. This mode accepts a single ordered `contour` in the local frame. Use a simple quadrilateral, or an orthogonal core with optional convex caps at vertical returns. A cap can include 45° edges. The local frame must follow the core. One near-rectangular internal `void` is supported. A `bearing x1 y1 x2 y2 radius` record prioritizes cells near a segment or point. It does not create physical restraints.
 
-The step is a target. The generator grades both axes near opening corners, aligns each cap with its longest outer edge, pairs internal triangles and splits the faces into conforming quads. It checks areas, boundary lengths, topology and positive corner Jacobians. If a severe flag remains at a support or edge, it retries shifted rows. Review remaining flags in quality.csv. Q1–Q4 are local sides in the edge inspector. Standard polygon and imported-model workflows remain separate.
+The step is a target. The generator grades both axes near opening corners, compares [wing layouts](#projecting-wings-in-027) and exports conforming quads. The edge and seam layouts use internally paired and subdivided triangles. It checks areas, boundary lengths, topology and positive corner Jacobians. Review remaining flags in quality.csv. Q1–Q4 are local sides in the edge inspector. Standard polygon and imported-model workflows remain separate.
 
 ```text
 smart-mesher plan wings.mesh 0.30 new-folder
@@ -177,7 +391,7 @@ Generate an all-quad slab plan or refine connected floors, beams, walls and colu
 
 ![Three slab levels with wall panels, columns and beams](desktop.png)
 
-**Preview 0.22.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
+**Preview 0.31.0** · [Automatic direction](#automatic-direction-and-corner-alignment) · [Review flagged elements](#inspect-perimeter-and-opening-edges) · [Adaptive repair](#automatic-perimeter-repair) · [Repair impact](#compare-perimeter-repair-at-one-spacing) · [Wall intersections](#wall-intersections-and-piers) · [Wall tip example](#free-wall-tips) · [Select a mesh](#select-a-mesh) · [Build and solve a series](#build-and-solve-a-series) · [Local grading](#local-grading) · [Beams and subdivided walls](#connected-floors) · [Compare 2–6 LIRA solutions](#compare-lira-solutions)
 
 ## First mesh in a minute
 
@@ -197,7 +411,7 @@ The pentagon and its wall are rotated 36.87° inside a drawing frame already rot
 
 ### How the axes are selected
 
-For a `polygon`, the program tests axes derived from edge bearings and the two drawing axes. A compatible sweep needs parallel returns along V. Each other edge must stay within 30° of U. The program favors lower skew, then a longer total projection along U, then a smaller rotation. Walls must align with the selected axes. An axis-aligned rectangular opening or column footprint restricts the choices to the drawing axes or a quarter turn. The program checks transformed coordinates against the supplied vertices and keeps the original text in `source.mesh`. `slab` and `outline` keep the supplied axes. The existing polygon and clearance limits still apply.
+For a `polygon`, the program tests axes derived from edge bearings and the two drawing axes. A compatible sweep needs parallel returns along V. Other edges must stay within 30° of U, extended to 40° on segmented runs. The program favors lower skew, then a longer total projection along U, then a smaller rotation. Walls must align with the selected axes. An axis-aligned rectangular opening or column footprint restricts the choices to the drawing axes or a quarter turn. The program checks transformed coordinates against the supplied vertices and keeps the original text in `source.mesh`. `slab` and `outline` keep the supplied axes. The existing polygon and clearance limits still apply.
 
 The corner pass works on mapped `polygon` and `outline` plans with remaining perimeter warnings. It tests joint movements of nearby interior nodes to change row directions around corners and slope changes. Trials keep the exterior and opening vertices, support cells, prior local patches and element connectivity fixed. The program rejects new flagged cells, inverted corners and excessive edge lengths. It compares the count of flagged boundary cells first, then span flags and shape error. Individual flagged span cells can become less regular within the angular and edge limits. A fixed corner angle may keep a warning even when both adjoining runs improve.
 
@@ -332,7 +546,7 @@ wall 3 3 3 9
 column 6 6 0.6 0.6
 ```
 
-Use one of `polygon`, `outline` or `slab`. The polygon accepts simple orthogonal contours including C and U shapes. Use 4–512 vertices and merge consecutive vertical edges in the selected frame. Between vertical edges, U must change monotonically. Each segment may slope up to 30° from local U. Each inclined run needs its own non-overlapping V interval clear of other runs, guides and openings, plus space for a transition. Rectangular openings must be internal. The sweep rejects crossings and checks final area and total boundary length against the original vertices. Curves and unrestricted oblique polygons are outside this version.
+Use one of `polygon`, `outline` or `slab`. The polygon accepts simple orthogonal contours including C and U shapes. Use 4–512 vertices and merge consecutive vertical edges in the selected frame. Between vertical edges, U must change monotonically. Single-segment runs may slope up to 30° from local U, multi-segment runs up to 40°. Each inclined run needs its own non-overlapping V interval clear of other runs, guides and openings, plus space for a transition. Rectangular openings must be internal. The sweep rejects crossings and checks final area and total boundary length against the original vertices. Curves and unrestricted oblique polygons are outside this version.
 
 #### Legacy outline
 
@@ -421,7 +635,7 @@ In `patches.csv`, `wall_tip` rows use the tip coordinates. The signed shift is p
 
 Outside nested subdivision, **Extra refinement at supports** is automatic for multiple levels. In the desktop app it starts enabled. For single-level command-line jobs, add `--refine` to enable it. For guides using full strips, where space permits, the initial two offsets from a guide are 0.45 and 1.05 times the target spacing. Contact strips target at most half the requested spacing. Enhanced mode requires right angles at contacts within 0.00001° and targets edge ratios up to 1.55 in critical strips and 2.0 in the span. These are inspection settings. Narrow clearances may require a smaller target or a different layout.
 
-The edge ratio for an oblique cell is its longest edge divided by its shortest. The scaled corner Jacobian is the signed sine of the corner angle. Cell orientation is checked before computing the minimum. The software marks angles under 75° for review and rejects angles below 60°, ratios above 2.5 in the span, or ratios above 1.8 at contacts, wall panels or boundaries. These thresholds guide mesh inspection and do not certify a design.
+The edge ratio for an oblique cell is its longest edge divided by its shortest. The scaled corner Jacobian is the signed sine of the corner angle. Cell orientation is checked before computing the minimum. The software marks angles under 75° for review and rejects angles below 60° (except for the flagged physical corners described in 0.28), ratios above 2.5 in the span, or ratios above 1.8 at contacts, wall panels or boundaries. These thresholds guide mesh inspection and do not certify a design.
 
 The generator partitions the plan at all feature coordinates, inserts offset stations near supports where space allows and subdivides the strips. Adjacent strip widths are smoothed. The grid shares nodes across tile boundaries. Since grid lines extend across the plan, a narrow gap may increase the cell count far from a support. The tool does not move guides to hide a short gap.
 

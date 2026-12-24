@@ -210,27 +210,33 @@ namespace SmartMesher
         {
             public int Layouts,Quads,Rim,Bearing,Span,Review,BeforeSpan,PriorReview,TotalReview;
             public bool Transferred,Direct;
+            public int Trials,Swaps,BeforeSupports,AfterSupports;
+            public bool Rerouted;
             public string Describe()
             {
                 return Ui.F("Compared {0} layouts. Exported {1} quads. Severe after rounding: rim {2}, bearing only {3}, span {4}. Edge or bearing cells for review at either precision: {5}. See adaptive-options.csv.",
                     Layouts,Quads,Rim,Bearing,Span,Review)+(BeforeSpan>Span?" "+Ui.F("Span before repair: {0}.",BeforeSpan):"")+
                     (PriorReview>TotalReview?" "+Ui.F("Total for review after regularization: {0} to {1}.",PriorReview,TotalReview):"")+
                     (Direct?" "+Ui.T("Direct transfer checked. Import loaded.lira.txt. See support-loads.csv."):
-                    Transferred?" "+Ui.T("Transfer checked. Import loaded.lira.txt."):"");
+                    Transferred?" "+Ui.T("Transfer checked. Import loaded.lira.txt."):"")+
+                    (Rerouted?" "+Ui.F("Row changes: {0}. Transitions near supports: {1} to {2}. Trials: {3} of 128.",Swaps,BeforeSupports,AfterSupports,Trials):"");
             }
         }
         public static AdaptiveSummary Adapt(string[] args)
         {
+            bool reroute=args.LastOrDefault()=="--reroute";
+            if(reroute)args=args.Take(args.Length-1).ToArray();
             bool field=args.LastOrDefault()=="--cross-field";
             if(field)args=args.Take(args.Length-1).ToArray();
             bool dense=args.LastOrDefault()=="--structured-fine";
             bool structured=dense || args.LastOrDefault()=="--structured";
             if(structured)args=args.Take(args.Length-1).ToArray();
+            Plan.Check(!reroute || (structured && !dense),"Transition rerouting requires --structured.");
             Plan.Check(args.Length==9 || (args.Length==10 && args[9]=="--transfer") ||
                 (args.Length==12 && args[9]=="--transfer" && args[10]=="--original"),
-                "smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]] [--structured|--structured-fine] [--cross-field]");
+                "smart-mesher adapt SOURCE.mesh MESH.lira.txt SOLVER.txt MOMENTS.csv PROPERTY CASE RINGS NEW_FOLDER [--transfer [--original ORIGINAL.txt]] [--structured|--structured-fine] [--cross-field] [--reroute]");
             var p=Plan.Load(args[1],"plan");int[] ids;
-            if(field)p.EnableCross();
+            if(field || reroute)p.EnableCross();
             int prop=int.Parse(args[5]),lc=int.Parse(args[6]),rings=int.Parse(args[7]);
             Plan.Check(p.Paved!=null && prop>0 && lc>0 && rings>=2 && rings<=12,"Use a contour plan, positive IDs and 2 to 12 rings.");
             Plan.Check(!Directory.Exists(args[8]) && !File.Exists(args[8]),"Choose a new output directory.");
@@ -315,6 +321,9 @@ namespace SmartMesher
                 choice=Structured(choice,old,p,Array.IndexOf(score,peak),dense,ref best,ref winner);
                 options.Add(winner);
             }
+            List<string> routing=null;
+            int trials=0;
+            Transitions baseline=null;
             if(p.Cross)
             {
                 best=Align(best,choice);
@@ -322,6 +331,29 @@ namespace SmartMesher
                 winner=choice.Evaluate(best,previous.Layer,previous.Side,previous.Extended);
                 Plan.Check(winner.Severity.Sum()<=previous.Severity.Sum() && winner.Review.Zip(previous.Review,(a,b)=>a<=b).All(ok=>ok),
                     "Cross field changed a protected zone.");
+                if(reroute)
+                {
+                    baseline=choice.Inspect(p);
+                    var search=new Reroute(choice,best);
+                    routing=search.Run();
+                    trials=search.Trials;
+                    if(routing.Count>1)
+                    {
+                        var updated=new Grid(p,h,true,new Model());
+                        choice.Finish(updated,choice.finished);
+                        var frozen=new HashSet<int>(Enumerable.Range(0,choice.finished.Length).Where(i=>!search.Changed.Contains(i)));
+                        best=new CrossField(updated,frozen).Run(updated,choice);
+                        var scoreAfter=choice.Evaluate(best,winner.Layer,winner.Side,winner.Extended);
+                        var topology=choice.Inspect(p);
+                        Plan.Check(topology.Support<baseline.Support && topology.Wall<=baseline.Wall &&
+                            topology.Column<=baseline.Column && topology.Rows.Count<=baseline.Rows.Count &&
+                            scoreAfter.Severity.Sum()==0 && scoreAfter.Review[0]<=winner.Review[0] &&
+                            scoreAfter.Review[1]<=winner.Review[1] && scoreAfter.Review.Sum()<=winner.Review.Sum(),
+                            "Transition rerouting failed the quality checks.");
+                        winner=scoreAfter;
+                    }
+                    best.Result.Notes.Add("Cross-field row changes: "+(routing.Count-1)+" in "+trials+" trials (budget 128). See reroute.csv and transitions-before.csv. Field statistics describe the last alignment pass.");
+                }
                 options[options.IndexOf(previous)]=winner;
                 if(structured)choice.parents=Transfer.SourceCells(old,choice);
             }
@@ -331,6 +363,11 @@ namespace SmartMesher
             var summary=new AdaptiveSummary{Transferred=transfer!=null,Direct=args.Length==12,Layouts=options.Count,Quads=best.Cells.Count,Rim=winner.RoundedFlags[0],
                 Bearing=winner.RoundedFlags[1],Span=winner.RoundedFlags[2],BeforeSpan=before.RoundedFlags[2],Review=winner.Review[0]+winner.Review[1],
                 PriorReview=prior.Review.Sum(),TotalReview=winner.Review.Sum()};
+            if(reroute)
+            {
+                summary.Rerouted=true;summary.Swaps=routing.Count-1;summary.Trials=trials;
+                summary.BeforeSupports=baseline.Support;summary.AfterSupports=choice.Inspect(p).Support;
+            }
             best.Result.Notes.Add("Compared "+options.Count+" adaptive layouts. Selected "+winner.Layer+" rings, extended = "+winner.Extended+", precision adjustments = "+winner.Corrections+". See adaptive-options.csv.");
             if(structured)best.Result.Notes.Add("Structured opening block. Source IDs refer to the cell containing the new centre. See structured.csv. All earlier repair logs refer to the intermediate mesh.");
             best.Result.Notes.Add("Result-driven refinement. Step is a local estimate. See adaptive.csv for source IDs and rounded-review.csv for five-decimal coordinates.");
@@ -344,6 +381,11 @@ namespace SmartMesher
             Output.Export(best,args[8],delegate(string dir){
             old.WriteRegions(dir,ids,moments,lc);
             if(structured)File.WriteAllLines(Path.Combine(dir,"transitions.csv"),choice.Inspect(p).Rows);
+            if(reroute)
+            {
+                File.WriteAllLines(Path.Combine(dir,"reroute.csv"),routing);
+                File.WriteAllLines(Path.Combine(dir,"transitions-before.csv"),baseline.Rows);
+            }
             if(structured)File.WriteAllLines(Path.Combine(dir,"structured.csv"),new[]{"stage,quads,rim,support_excluding_rim,span",
                 "regular,"+regular.Count+","+string.Join(",",regular.Review),
                 (dense?"fine":"standard")+","+winner.Count+","+string.Join(",",winner.Review)});

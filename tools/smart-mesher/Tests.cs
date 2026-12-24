@@ -10,8 +10,114 @@ namespace SmartMesher
 {
     internal sealed partial class Paving
     {
+        internal static void EquilibriumChecks(Action<bool,string> check)
+        {
+            var a=new WeakCell(0,new[]{1,0,0,0},new[]{new V(0,0),new V(2,0),new V(2,1),new V(0,1)});
+            check(Math.Abs(a.Area-2)<1e-10 && (a.G[0]-new V(-.5,-1)).Len<1e-10,"Q4 area and integrated shape gradient on a 2 by 1 plate");
+            check(Math.Abs(a.S[0]-5.0/6)<1e-10 && Math.Abs(a.S.Take(4).Sum())<1e-10,"Analytic weak recovery operator and constant null mode");
+            var list=new List<WeakCell>{a};
+            check(Math.Abs(Multipliers(list,new[]{0.0,5})[1]-6)<1e-10 && Multipliers(list,new[]{0.0,0})[1]==0,
+                "Preserve an equilibrated shear and correct a nonzero nodal residual");
+            check(TipStation(0,6)==0 && Math.Abs(TipStation(6,6)-1)<1e-10 &&
+                TipStation(1,6)<1.0/6 && Math.Abs(TipStation(1,6)+TipStation(5,6)-1)<1e-10,"Symmetric refinement at wall ends");
+            var plan=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 24 0 24 20 0 20\nbearing 6 10 12 10 1.5\nbearing 12 10 18 10 1.5\ncross-field");
+            var job=plan.Paved;
+            for(int x=0;x<24;x++)for(int y=0;y<20;y++)
+                job.Quad(new V(x,y),new V(x+1,y),new V(x+1,y+1),new V(x,y+1));
+            job.finished=job.nodes.ToArray();
+            var walls=new List<WallRun>{new WallRun{A=new V(6,10),B=new V(12,10),W=2,Zone=1,Cuts={0,6}},
+                new WallRun{A=new V(12,10),B=new V(18,10),W=2,Zone=2,Cuts={0,6}}};
+            var log=job.AlignWalls(plan,walls,0,2).Skip(1).Select(line=>line.Split(',')).ToArray();
+            var one=log.Where(r=>r[0]=="1").Select(r=>r[3]);
+            check(one.Intersect(log.Where(r=>r[0]=="2").Select(r=>r[3])).Count()==3,"Connected straight walls reuse their full interface row");
+            check(log.All(r=>Math.Abs(Numbers.D(r[5])-9-Numbers.I(r[2]))<1e-8),"Interface nodes are on both wall faces and centreline");
+            var field=new ResultField{Q=job.quads.Select(q=>new V(-2,3)).ToArray(),Z=new double[job.nodes.Count]};
+            var deck=new Deck();
+            foreach(var q in job.quads)deck.Plates.Add(new[]{1}.Concat(q).ToArray());
+            deck.Cases.Add(1,new SortedDictionary<int,double>());
+            var fit=job.Reconstruct(new Dictionary<int,ResultField>{{1,field}},deck,Enumerable.Range(1,job.quads.Count).ToArray(),new[]{1,2});
+            check(fit[1].Q.All(q=>(q-new V(-2,3)).Len<1e-9),"Constant global shear survives a graded contact mesh");
+        }
+
+        static void RerouteChecks(Action<bool,string> check)
+        {
+            // Deliberately turn an internal row in a 4 by 2 block. The
+            // independently known regular solution has no singular vertices.
+            var plan=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 16 0 16 16 0 16\nbearing 3 8.13 13 8.13 3\ncross-field");
+            var job=plan.Paved;
+            for(int x=0;x<16;x++)for(int y=0;y<16;y++)
+                if(x<6 || x>=10 || y<7 || y>=9)
+                    job.Quad(new V(x,y),new V(x+1,y),new V(x+1,y+1),new V(x,y+1));
+            V[] ring={new V(10,7),new V(10,8),new V(10,9),new V(9,9),new V(8,9),new V(7,9),
+                new V(6,9),new V(6,8),new V(6,7),new V(7,7),new V(8,7),new V(9,7)};
+            for(int s=0;s<2;s++)
+            {
+                var row=Enumerable.Range(0,7).Select(j=>ring[(j+6*s)%12]).Concat(new[]{new V(8,8)}).ToArray();
+                for(int j=0;j<8;j+=2)job.Quad(row[j],row[j+1],new V(9-2*s,8.5-s),row[(j+7)%8]);
+            }
+            var neighbours=job.nodes.Select(v=>new HashSet<int>()).ToArray();
+            foreach(var q in job.quads)for(int j=0;j<4;j++)neighbours[q[j]].Add(q[(j+1)%4]);
+            var boundary=job.nodes.Select(v=>v.x==0 || v.y==0 || v.x==16 || v.y==16).ToArray();
+            job.finished=job.nodes.ToArray();
+            for(int sweep=0;sweep<60;sweep++)for(int i=0;i<job.nodes.Count;i++)if(!boundary[i])
+                job.finished[i]=neighbours[i].Aggregate(new V(),(a,b)=>a+job.finished[b])*(1.0/neighbours[i].Count);
+            var before=(V[])job.finished.Clone();
+            var grid=new Grid(plan,1,true,new Model());
+            job.Finish(grid,job.finished);
+            grid.Field=new CrossField(grid,job.restrained);
+            check(job.Inspect(plan).Wall==4,"Synthetic turned row creates two three/five pairs");
+            job.restrained.Add(job.Node(ring[0]));job.restrained.Add(job.Node(ring[6]));
+            check(new Reroute(job,grid).Run().Count==1 && job.finished.SequenceEqual(before),"Pinned fan endpoints block reconnection");
+            job.restrained.Clear();
+            int pin=job.Node(new V(4,4));job.restrained.Add(pin);
+            var log=new Reroute(job,grid).Run();
+            var after=new Grid(plan,1,true,new Model());job.Finish(after,job.finished);
+            check(log.Count==2 && job.Inspect(plan).Rows.Count==1 && job.quads.Count==256 &&
+                Math.Abs(after.Area-256)<1e-8,"Reconnect two subdivided quads and remove both transition pairs");
+            check(before[pin].Equals(job.finished[pin]) && Enumerable.Range(0,before.Length).Where(i=>boundary[i]).All(i=>before[i].Equals(job.finished[i])) &&
+                job.Evaluate(after,0,0,false).Severity.Sum()==0,"Exact perimeter and no severe full or solver precision defects");
+            check(new Reroute(job,after).Run().Count==1,"No additional operation on a regular topology");
+        }
+
+        static bool NearGrade(string row,double aspect,double growth)
+        {
+            var fields=row.Split(',');
+            return Math.Abs(Numbers.D(fields[3])-aspect)<1e-8 && Math.Abs(Numbers.D(fields[5])-growth)<1e-8;
+        }
         internal static void StructuredChecks(Action<bool,string> check,Action<Action,string> reject)
         {
+            reject(()=>Adapt(new[]{"adapt","--reroute"}),"requires --structured");
+            reject(()=>Adapt(new[]{"adapt","--structured-fine","--reroute"}),"requires --structured");
+            RerouteChecks(check);
+            var large=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 24 0 24 24 0 24\nbearing 3 3 3 3 1");
+            var patch=large.Paved;
+            for(int x=0;x<24;x++)for(int y=0;y<24;y++)
+                patch.Quad(new V(x,y),new V(x+1,y),new V(x+1,y+1),new V(x,y+1));
+            int distant=patch.Node(new V(20,20));
+            patch.finished=patch.nodes.ToArray();
+            patch.finished[distant]=new V(20.3,20);
+            patch.Grade(large,new HashSet<int>{patch.Node(new V(3,3))});
+            check(patch.finished[distant].Equals(new V(20.3,20)),
+                "A remote angle flag cannot seed smoothing during local refinement");
+            var pair=new Paving();
+            pair.Quad(new V(0,0),new V(1,0),new V(1,1),new V(0,1));
+            pair.Quad(new V(1,0),new V(2.6,0),new V(2.6,1),new V(1,1));
+            pair.finished=pair.nodes.ToArray();
+            var rectangle=Plan.Parse("plate 1000 .2 .3\ncontour 0 0 2.6 0 2.6 1 0 1");
+            var metrics=pair.GradeReport(rectangle,0);
+            check(metrics.Count==3 && metrics.Skip(1).All(r=>NearGrade(r,1.6,Math.Sqrt(1.6))),
+                "Shared-edge growth uses square root of the area and accepts the exact aspect limit");
+            pair.finished[4]=new V(2.601,0);
+            reject(()=>pair.GradeReport(rectangle,0),"Grading limits");
+            var pinned=new[]{true,true,true,true,true,true};
+            var start=(V[])pair.finished.Clone();
+            var a=pair.quads[0];var b=pair.quads[1];
+            double error=pair.GradePair(pair.finished,a,b,pinned,1.2,true);
+            check(error>0 && pair.finished.SequenceEqual(start),"A size jump cannot move pinned vertices");
+            pinned[1]=pinned[2]=false;
+            pair.GradePair(pair.finished,b,a,pinned,1.2,true);
+            check(pair.GradePair(pair.finished,a,b,pinned,1.2,false)<error && pair.finished[1].x>1,
+                "Shared edge moves toward the larger cell independent of input order");
             var field=new SortedDictionary<int,double>{{0,1},{1,1.0000001}};
             check(Transfer.GroupSprings(field,2,1)==0 && field[1]!=1,"Small spring field stays exact");
             for(int i=2;i<32768;i++)field.Add(i,1+i*1e-10);
@@ -106,11 +212,286 @@ namespace SmartMesher
                 using(var form=new AdaptiveForm())
                 {
                     var modes=form.Controls.OfType<ComboBox>().Single();
-                    Test(modes.SelectedIndex==0 && modes.Items.Count==3 &&
+                    Test(modes.SelectedIndex==0 && modes.Items.Count==4 &&
                         modes.Items[2].ToString().Contains(russian?"сгущение":"fine check"),"Structured choices and default "+russian);
+                    modes.SelectedIndex=3;
+                    var autoField=form.Controls.OfType<CheckBox>().Single(b=>b.Name=="CrossField");
+                    Test(autoField.Checked && !autoField.Enabled && modes.Text.Contains(russian?"перенос":"rerouting"),
+                        "Rerouting selects the field and localized label "+russian);
+                    modes.SelectedIndex=1;
+                    Test(autoField.Enabled && !autoField.Checked,"Restore field option after rerouting");
                 }
             }
             Ui.Russian=false;
+        }
+
+        static void WingChecks(string root)
+        {
+            foreach(int id in new[]{5,245})
+            {
+                var c=new PlanCase(26026,id);
+                var g=Grid.Build(Plan.Parse(c.Text,true),c.Step);
+                Test(Near(g.Area,c.Area) && Near(g.Rim,c.Length) &&
+                    g.Cells.All(q=>q.MinAngle>=59.99 && q.MaxAngle<=120.01 && q.Ratio<=2.5),
+                    "Wing without severe distortions "+id);
+                var dir=Path.Combine(root,"wing-"+id);
+                Output.Export(g,dir);
+                var log=File.ReadAllLines(Path.Combine(dir,"wing-options.csv"));
+                var rows=log.Skip(1).Select(a=>a.Split(',')).ToArray();
+                Test(rows.Length>=13 && rows.All(r=>r.Length==10) &&
+                    rows.Single(r=>r[0]=="1")[1]==g.WingStrategy &&
+                    rows.Single(r=>r[0]=="1")[3]=="0","Audited winner at both precisions "+id);
+                var valid=rows.Where(r=>r[2]=="valid");
+                var first=valid.OrderBy(r=>string.Join("",r.Skip(3).Select(n=>int.Parse(n).ToString("D10"))),
+                    StringComparer.Ordinal).First();
+                Test(first[0]=="1" && int.Parse(first[9])==g.Cells.Count,"Best valid wing score "+id);
+                var again=Grid.Build(Plan.Parse(c.Text,true),c.Step);
+                Test(again.WingTrials.SequenceEqual(log) && g.Result.Nodes.SelectMany(v=>v)
+                    .SequenceEqual(again.Result.Nodes.SelectMany(v=>v)),"Repeatable wing coordinates "+id);
+            }
+            Test(Grid.Build(Plan.Parse("plate 1000 .2 .3\ncontour 0 0 6 0 6 6 0 6"),.5).WingTrials==null,
+                "No wing search for a rectangular contour");
+        }
+
+        static void BendChecks(string root)
+        {
+            foreach(var c in new[]{new PlanCase(26026,804),new PlanCase(982933,874),
+                new PlanCase(982933,479),new PlanCase(982933,859)})
+            {
+                var g=Grid.Build(Plan.Parse(c.Text,true),c.Step,false,true,repair:true);
+                Test(Near(g.Area,c.Area) && Near(g.Rim,c.Length) &&
+                    g.Cells.All(q=>q.Scaled>0 && q.Ratio<=2.5),"Former refusal, area and orientation "+c.Key);
+                var severe=g.Cells.Where(q=>q.MinAngle<59.99 || q.MaxAngle>120.01).ToArray();
+                if(c.Shape=="footprints")
+                {
+                    Test(severe.Length==0 && g.Result.Notes.Any(n=>n.Contains("Fitted rows rebuilt")),
+                        "Recover the rotated face without suppressing validation "+c.Key);
+                    g.Input.Paved.InspectFaces(g,null,null,true);
+                }
+                else if(c.Shape=="ridge")
+                {
+                    Test(g.CornerBlocks && severe.Length==0 && g.Cells.Where(q=>q.Support).All(q=>q.MinAngle>89.9999),
+                        "Three blocks at an obtuse corner preserve orthogonal supports");
+                    var target=Path.Combine(root,"corner-blocks");
+                    Output.Export(g,target);
+                    Test(File.ReadAllLines(Path.Combine(target,"corners.csv")).Length==7 &&
+                        Near(EdgeRun.Scan(g).Sum(r=>r.Length),c.Length),"Rebuilt corner inspection and perimeter");
+                }
+                else Test(severe.Length==1 && severe[0].Border && !severe[0].Support &&
+                    g.Result.Notes.Any(n=>n.Contains("Review steep contour corner")) &&
+                    g.Cells.Where(q=>q.Support).All(q=>q.MinAngle>89.9999),"Isolate a steep physical corner "+c.Key);
+            }
+            Reject(()=>Plan.Parse("plate 1000 .2 .3\npolygon 0 0 10 0 10 6 8 8 0 6"),"40 degrees");
+            var wing=new PlanCase(26026,5);
+            var input=Grid.Build(Plan.Parse(wing.Text,true),wing.Step);
+            Test(input.WingStrategy=="structured" && input.WingTrials.Any(r=>r.Contains(",plain,valid,")),
+                "Score both the original and the continuous layout at initial generation");
+            int count=0,last=0;
+            double[] previous=null;
+            Paving.ExerciseStudy(input,(level,mesh,sizes)=>{
+                Test(level==count++ && mesh.Cells.Count>last && Near(mesh.Area,wing.Area) && Near(mesh.Rim,wing.Length) &&
+                    mesh.Cells.All(q=>q.MinAngle>=59.99 && q.MaxAngle<=120.01 && q.Ratio<=1.60000001),
+                    "Conforming graded wing L"+level);
+                if(previous!=null)Test(sizes.Zip(previous,(a,b)=>a<=.95*b).All(x=>x),"Resolution at every bearing L"+level);
+                previous=sizes;last=mesh.Cells.Count;
+            });
+            Test(count==3,"Complete wing series");
+            foreach(var other in new[]{new PlanCase(26026,1),new PlanCase(982933,15)})
+            {
+                var test=Grid.Build(Plan.Parse(other.Text,true),other.Step);
+                double[] h=null;
+                Paving.ExerciseStudy(test,(level,mesh,sizes)=>{
+                    if(h!=null)Test(sizes.Zip(h,(a,b)=>a<=b*.95).All(ok=>ok),"Adaptive strip coverage "+other.Key+" L"+level);
+                    h=sizes;
+                });
+            }
+            var source=Path.Combine(root,"wing-source");
+            Output.Export(input,source);
+            string path=Path.Combine(source,"mesh.lira.txt"),solver=Path.Combine(source,"solver.txt");
+            File.WriteAllText(solver,File.ReadAllText(path).Replace("2;5/","2;5/ 5;1/")+
+                "(6/ 55 0 3 1 1/ 152 0 3 2 1/ ) (7/ 1 10/ 2 -7/ )");
+            string dest=Path.Combine(root,"wing-selected");
+            Paving.StudyLevel(new[]{"study-level",Path.Combine(source,"source.mesh"),path,solver,"1","1","1,3","2",dest});
+            var balance=File.ReadAllLines(Path.Combine(dest,"transfer-balance.csv")).Skip(1).Select(a=>a.Split(',')).ToArray();
+            Test(Near(Numbers.D(balance.Single(r=>r[2]=="Fz_tf")[5]),3) &&
+                balance.All(r=>Near(Numbers.D(r[7]),0)),"Wing remapping preserves force and global moments");
+        }
+
+        static void BenchmarkChecks(string root)
+        {
+            var suite=Enumerable.Range(1,1000).Select(i=>new PlanCase(26026,i)).ToArray();
+            Test(suite.Count(c=>c.Holdout)==200 && suite.GroupBy(c=>c.Family)
+                .All(g=>g.Count(c=>c.Holdout)*5==g.Count()),"Stratified one-in-five control sample");
+            Test(suite.GroupBy(c=>c.Family).Select(g=>g.Count()).OrderBy(x=>x)
+                .SequenceEqual(new[]{100,100,200,200,200,200}),"Six benchmark family sizes");
+            Test(suite.Select(c=>string.Join("\n",c.Text.Split('\n').Skip(3))).Distinct().Count()==1000,
+                "Unique local geometry without IDs, frame or material");
+            Test(suite.All(c=>c.Area>0 && c.Length>0 && c.Step>0 && c.Text==new PlanCase(26026,c.Id).Text),
+                "Regenerate all cases independently by ID");
+            Test(suite[0].Text!=new PlanCase(26027,1).Text && suite[999].Text!=new PlanCase(26027,1000).Text,
+                "New seed changes both partitions");
+            Test(Near(suite[0].Area,195) && Near(suite[0].Length,56.2),"Independent rectangle area and length");
+            Reject(()=>new PlanCase(-1,1),"Invalid benchmark");
+            Reject(()=>new PlanCase(0,1001),"Invalid benchmark");
+            Reject(()=>Benchmark.Run(root,0,"all",(x,y)=>{},System.Threading.CancellationToken.None),"new output");
+            Reject(()=>Benchmark.Run(root,0,"missing",(x,y)=>{},System.Threading.CancellationToken.None),"split");
+            foreach(int id in new[]{1,3,6,9,10,805,999})
+            {
+                var c=suite[id-1];
+                var g=Grid.Build(Plan.Parse(c.Text,true),c.Step,false,true,repair:true);
+                Test(Near(c.Area,g.Area) && Near(c.Length,g.Rim) && g.Result.Elements.All(e=>e.Type==44),
+                    "Benchmark geometry in metres "+c.Key);
+                if(id==1)
+                {
+                    var sizes=new List<int>();
+                    Paving.ExerciseStudy(g,(l,mesh,h)=>{
+                        sizes.Add(mesh.Cells.Count);
+                        Test(h.Length==4 && h.All(x=>x>0 && x<1),"Measured physical band sizes L"+l);
+                    });
+                    Test(sizes.Count==3 && sizes[0]<sizes[1] && sizes[1]<sizes[2],"Three graded diagnostic levels");
+                }
+            }
+            foreach(bool russian in new[]{true,false})
+            {
+                Ui.Russian=russian;
+                using(var f=new BenchmarkForm())
+                {
+                    Test(f.Controls.OfType<ComboBox>().Single().Items.Count==3 &&
+                        f.Controls.OfType<NumericUpDown>().Single().Value==26026 &&
+                        f.Text==(russian?"Испытания сетки":"Mesh benchmark"),"Benchmark UI and seed "+f.Text);
+                }
+            }
+            Ui.Russian=false;
+        }
+
+        static void StudyChecks(string root)
+        {
+            double[] h={1,.8,.5};
+            Test(Paving.Stability(h,new double[]{100,95,96},5)=="STABLE","Inclusive symmetric percentage threshold");
+            Test(Paving.Stability(h,new double[]{100,80,81},5)=="LAST_STEP_ONLY","One stable step is insufficient");
+            Test(Paving.Stability(h,new double[]{100,101,110},5)=="REVIEW","Reject rising peak");
+            Test(Paving.Stability(h,new double[3],5)=="NO_SIGNAL","No convergence claim for zero moments");
+            Test(Paving.Stability(new double[]{1,.6,.59},new double[]{10,10,10},5)=="INSUFFICIENT_REFINEMENT",
+                "Unchanged local resolution blocks agreement");
+            string example="transfer-example",dir=Path.Combine(root,"study");
+            Directory.CreateDirectory(dir);
+            string plan=Path.Combine(dir,"plan.mesh");
+            File.WriteAllText(plan,"plate 1000 0.2 0.3\ncontour 0 0 6 0 6 6 0 6\nbearing 3 3 3 3 1.1");
+            string[] a={"study-level",plan,Path.Combine(example,"mesh.lira.txt"),Path.Combine(example,"solver.txt"),"1","1","1,1","0",dir+"-rejected"};
+            Reject(()=>Paving.StudyLevel(a),"unique bearing");
+            a[6]="1";
+            for(int i=0;i<3;i++)
+            {
+                string folder=Path.Combine(dir,"L"+i);a[7]=i.ToString();a[8]=folder;
+                Paving.StudyLevel(a);
+                var grade=File.ReadAllLines(Path.Combine(folder,"grading.csv")).Skip(1).Select(r=>r.Split(',')).ToArray();
+                Test(grade.Length==2 && grade.All(r=>Numbers.D(r[3])<=1.60000001 && Numbers.D(r[5])<=1.50000001 &&
+                    r[4]=="0" && r[6]=="0"),"Full and solver precision grading on L"+i);
+                string loaded=Path.Combine(folder,"loaded.lira.txt");
+                File.Copy(loaded,Path.Combine(folder,"solver.txt"));
+                int count=MomentTrend.Records(File.ReadAllText(loaded),1).Count(r=>r[0]=="44");
+                using(var writer=new StreamWriter(Path.Combine(folder,"moments.csv")))
+                {
+                    writer.WriteLine("case,element,type,section_count,Mx,My,Mxy");
+                    for(int lc=1;lc<=2;lc++)for(int k=1;k<=count;k++)
+                        writer.WriteLine(lc+","+k+",44,1,3,-3,4");
+                }
+            }
+            var args=new[]{"study-check",dir,"5",Path.Combine(dir,"summary.csv")};
+            Paving.StudyCheck(args);
+            var rows=File.ReadAllLines(args[3]).Skip(1).Select(line=>line.Split(',')).ToArray();
+            Test(rows.Length==4 && rows.All(r=>r.Last()=="STABLE" && Near(Numbers.D(r[7]),5) && Near(Numbers.D(r[9]),5)),
+                "Two load cases and three levels recover principal magnitude five");
+            for(int i=0;i<3;i++)
+            {
+                string folder=Path.Combine(dir,"L"+i);
+                int count=MomentTrend.Records(File.ReadAllText(Path.Combine(folder,"solver.txt")),1).Count(r=>r[0]=="44");
+                using(var writer=new StreamWriter(Path.Combine(folder,"shears.csv")))
+                {
+                    writer.WriteLine("case,element,type,section_count,Qx,Qy");
+                    for(int lc=1;lc<=2;lc++)for(int k=1;k<=count;k++)
+                        writer.WriteLine(lc+","+k+",44,1,"+(i==2 && lc==2?6:3)+",4");
+                }
+            }
+            var sectionArgs=new[]{"section-check",dir,"5","1",Path.Combine(dir,"sections.csv"),"--refine",a[2],a[3],"-"};
+            Paving.SectionCheck(sectionArgs);
+            var fixedRows=File.ReadAllLines(sectionArgs[4]).Skip(1).Select(line=>line.Split(',')).ToArray();
+            Test(fixedRows.Length==16 && fixedRows.All(r=>r.Length==19),"Point bearing has two fixed diameters and region measures");
+            Test(fixedRows.Where(r=>r[2].Contains("line")).All(r=>Near(Numbers.D(r[8]),2.2) && Near(Numbers.D(r[12]),5)),
+                "Constant principal and shear fields integrate exactly along coincident edges");
+            Test(fixedRows.Count(r=>r.Last()=="REVIEW")==4 && File.ReadAllText(Path.Combine(dir,"L3","shear-targets.txt"))=="1",
+                "Shear from a non-reference case selects the refinement band and creates L3");
+            var pressure=a.Concat(new[]{"--pressure",a[3]}).ToArray();
+            pressure[8]=dir+"-pressure";pressure[7]="0";
+            Paving.StudyLevel(pressure);
+            Test(File.ReadAllLines(Path.Combine(pressure[8],"study.txt"))[7].StartsWith("pressure:") &&
+                File.ReadAllLines(Path.Combine(pressure[8],"pressure-loads.csv")).Length>2,"Pressure projection is opt-in and recorded");
+            Test(File.ReadAllLines(Path.Combine(pressure[8],"transfer-balance.csv")).Skip(1).All(r=>Math.Abs(Numbers.D(r.Split(',')[6]))<1e-7),
+                "Pressure projection preserves signed totals and first moments");
+            var normal=Paving.NormalForces(.6,.8,4,1,-2,3,-4);
+            Test(Near(normal[0],.16) && Near(normal[1],-1.4),"Signed normal bending, twisting and shear transformation");
+            var reversed=Paving.NormalForces(-.6,-.8,4,1,-2,3,-4);
+            Test(Near(normal[0],reversed[0]) && Near(normal[1],-reversed[1]),"Reverse normal changes shear sign only");
+            Test(Paving.PeakRisk(h,new[]{10.0,12,16},new[]{3.0,3,3},5)=="POSSIBLE_SINGULARITY" &&
+                Paving.PeakRisk(h,new[]{10.0,8,16},new[]{3.0,3,3},5)=="REVIEW","Distinguish growth from an oscillating peak");
+            string faces=Path.Combine(dir,"contacts.csv");
+            string header="part,kind,case,u1,v1,u2,v2,width_m,force_tf,source_node,contribution_tf\n";
+            File.WriteAllText(faces,header+"1,W,1,0.3,0.5,0.7,0.5,0.4,1,3,1\n2,P,2,0.4,0.4,0.6,0.6,0.2,-2,3,-2\n");
+            var faceCmd=new[]{"contact-level",pressure[8],a[3],faces,dir+"-faces"};
+            Paving.ContactLevel(faceCmd);
+            Test(SolvedMesh.Digest(Path.Combine(pressure[8],"mesh.lira.txt"))==SolvedMesh.Digest(Path.Combine(faceCmd[4],"mesh.lira.txt")) &&
+                File.ReadAllLines(Path.Combine(faceCmd[4],"contact-weights.csv")).Skip(1).GroupBy(line=>line.Split(',')[0]).All(g=>Near(1,g.Sum(line=>Numbers.D(line.Split(',')[2])))),
+                "Frozen mesh and unit contact weights for rotated and straight rectangles");
+            Test(File.ReadAllLines(Path.Combine(faceCmd[4],"transfer-balance.csv")).Skip(1).All(r=>Math.Abs(Numbers.D(r.Split(',')[6]))<1e-7),
+                "Contact replacement preserves resultant and both first moments");
+            var faceLevel=pressure.Take(9).Concat(new[]{"--contacts",a[3],faces}).ToArray();
+            faceLevel[8]=dir+"-contact-study";
+            Paving.StudyLevel(faceLevel);
+            Test(File.ReadAllLines(Path.Combine(faceLevel[8],"study.txt"))[7].StartsWith("contact:") &&
+                File.ReadAllLines(Path.Combine(faceLevel[8],"contact-audit.csv")).Length==3,
+                "Contact study binds both inputs and records one row per part and case");
+            faceCmd[4]=dir+"-bad-face";
+            File.WriteAllText(faces,header+"1,C,1,0.2,0.5,0.7,0.5,0.4,1,3,1\n");
+            Reject(()=>Paving.ContactLevel(faceCmd),"first moments");
+            File.WriteAllText(faces,header+"1,C,1,-0.5,0.5,1.5,0.5,0.4,1,3,1\n");
+            Reject(()=>Paving.ContactLevel(faceCmd),"fully covered");
+            Test(!Directory.Exists(faceCmd[4]),"Reject clipped and eccentric contacts without an export");
+            for(int i=0;i<3;i++)
+            {
+                string folder=Path.Combine(dir,"L"+i);
+                int n=MomentTrend.Records(File.ReadAllText(Path.Combine(folder,"solver.txt")),4).Count();
+                using(var sw=new StreamWriter(Path.Combine(folder,"displacements.csv")))
+                {
+                    sw.WriteLine("load_case_id,node_id,x_raw,y_raw,z_raw");
+                    for(int lc=1;lc<=2;lc++)for(int k=1;k<=n;k++)sw.WriteLine(lc+","+k+",0,0,0");
+                }
+            }
+            var signedCmd=new[]{"signed-check",dir,"5","1",Path.Combine(dir,"signed.csv")};
+            Paving.SignedCheck(signedCmd);
+            var recovered=new[]{"recover-check",dir,"5","1","0.1,0.12",Path.Combine(dir,"recovered.csv")};
+            Paving.RecoveryCheck(recovered);
+            Test(File.ReadAllLines(recovered[5]).Count(line=>line.Contains("_all_contours,"))==4,"Separate all-offset gates per case for raw and recovered shears");
+            recovered[4]="0.1,0.1";
+            Reject(()=>Paving.RecoveryCheck(recovered),"different positive");
+            Reject(()=>Paving.WallVolume(new[]{"wall-volume",dir,"2","-1",dir}),"layer spacing");
+            var signedRows=File.ReadAllLines(signedCmd[4]).Skip(1).Select(line=>line.Split(',')).ToArray();
+            Test(signedRows.Count(r=>r[2].StartsWith("Mn_"))==4 && signedRows.Count(r=>r[2]=="box_error")==2,"Two signed diameters and independent control perimeter per case");
+            string shearFile=Path.Combine(dir,"L2","shears.csv");
+            File.AppendAllText(shearFile,"1,1,44,1,3,4\n");
+            sectionArgs[4]=Path.Combine(dir,"bad-section.csv");
+            Reject(()=>Paving.SectionCheck(sectionArgs),"repeated shear");
+            Test(!File.Exists(sectionArgs[4]),"Invalid shear table cannot publish a check");
+            Reject(()=>Paving.StudyCheck(args),"new comparison file");
+            args[3]=Path.Combine(dir,"invalid.csv");
+            string target=Path.Combine(dir,"L1","moments.csv");
+            File.AppendAllText(target,"1,1,44,1,3,-3,4\n");
+            Reject(()=>Paving.StudyCheck(args),"repeated result");
+            File.AppendAllText(Path.Combine(dir,"L0","source.mesh"),"\n");
+            Reject(()=>Paving.StudyCheck(args),"export changed");
+            Test(!File.Exists(args[3]),"Invalid series creates no result file");
+            using(var form=new StudyForm(plan,a[2],a[3],"",1,1))
+                Test(form.Controls.OfType<NumericUpDown>().Single().Value==5 && form.Controls.Find("Bearings",true).Length==1,
+                    "Desktop local convergence threshold and selector");
         }
 
         static void FieldChecks(string root)
@@ -1463,9 +1844,14 @@ namespace SmartMesher
             Directory.CreateDirectory(root);
             try
             {
+                Paving.EquilibriumChecks(Test);
                 AdaptiveChecks(root);
                 FootprintChecks(root);
                 FieldChecks(root);
+                StudyChecks(root);
+                BenchmarkChecks(root);
+                WingChecks(root);
+                BendChecks(root);
                 var wing=Plan.Load("wings.mesh","plan");
                 var paved=Grid.Build(wing,.3);
                 Test(Near(paved.Area,142.002) && paved.Cells.All(tile=>tile.Area>0 && tile.Scaled>0) &&

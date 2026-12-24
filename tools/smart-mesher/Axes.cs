@@ -52,7 +52,7 @@ namespace SmartMesher
                     double x=points[j]-points[i],y=points[j+1]-points[i+1];
                     double u=Math.Abs(c*x+s*y),v=Math.Abs(c*y-s*x);
                     if(u<=Tol){vertical=true;continue;}
-                    if(v>u*Math.Tan(Math.PI/6)+Tol){valid=false;break;}
+                    if(v>u*Math.Tan(n>=10?40*Math.PI/180:Math.PI/6)+Tol){valid=false;break;}
                     if(v>Tol)result.Skew+=v*v/u;
                     result.Span+=u;
                 }
@@ -151,6 +151,7 @@ namespace SmartMesher
             foreach(var run in EdgeRun.Scan(g,true))
             {
                 int a=run.Face=="-V"?0:run.Face=="+U"?1:run.Face=="+V"?3:2;
+                if(g.CornerBlocks)a=new[]{0,1,3,2}[int.Parse(run.Face.Substring(1))-1];
                 int b=a==0?1:a==1?3:a==3?2:0;
                 foreach(var c in run.Cells)
                 {

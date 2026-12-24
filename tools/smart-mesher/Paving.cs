@@ -243,7 +243,7 @@ namespace SmartMesher
                 V a=cap[0],b=cap[1],d=b-a;
                 V[] seam=nodes.Where(p=>Math.Abs(p.y-a.y)<1e-7 && Dot(p-a,p-b)<1e-7).OrderBy(p=>Dot(p-a,d)).ToArray();
                 Plan.Check(seam.Length>=5,"Reduce step for cap.");
-                Cap(cap,seam);
+                if(blocks)BlockCap(cap,seam);else Cap(cap,seam);
             }
         }
         static long Edge(int i,int j){return ((long)Math.Min(i,j)<<32)+(uint)Math.Max(i,j);}
@@ -264,7 +264,7 @@ namespace SmartMesher
         }
         // Incremental empty-circle triangulation is internal only; pairs and
         // remaining triangles are split at shared edge midpoints into Q4s.
-        static List<int[]> Faces(List<V> p,int boundary)
+        List<int[]> Faces(List<V> p,int boundary)
         {
             int n=p.Count;
             Plan.Check(n<6500,"Cap seed limit exceeded.");
@@ -306,6 +306,15 @@ namespace SmartMesher
                     if(Cross(u,v)<=0){score=10;break;}
                     score=Math.Max(score,Math.Abs(Dot(u,v))/(u.Len*v.Len)+.12*Math.Abs(Math.Log(u.Len/v.Len)));
                 }
+                // A merged obtuse boundary corner would lock a >120 degree
+                // angle into the final Q4. Leave a spoke at that vertex.
+                if(splitCorners && score<.8)
+                for(int k=0;k<4;k++)
+                {
+                    int id=q[k];if(id>=boundary)continue;
+                    V u=p[q[(k+1)%4]]-p[id],v=p[q[(k+3)%4]]-p[id];
+                    if(Dot(u,v)<-.499*u.Len*v.Len)score=10;
+                }
                 if(score<.8)pairs.Add(Tuple.Create(score,i,other[0],q));
             }
             var used=new bool[faces.Length];var result=new List<int[]>();
@@ -320,7 +329,7 @@ namespace SmartMesher
         void Cap(V[] cap,V[] seam)
         {
             Plan.Check(seam.Length%2==1,"Incompatible seam parity.");
-            double step=h*2;
+            double step=h*2*pitchScale;
             var seeds=new List<V>();var mid=new Dictionary<long,V>();
             for(int i=0;i<cap.Length;i++)
             {
@@ -333,7 +342,7 @@ namespace SmartMesher
                 }
             }
             int boundary=seeds.Count;
-            int side=Enumerable.Range(1,cap.Length-1).OrderByDescending(i=>(cap[(i+1)%cap.Length]-cap[i]).Len).First();
+            int side=alongSeam?0:Enumerable.Range(1,cap.Length-1).OrderByDescending(i=>(cap[(i+1)%cap.Length]-cap[i]).Len).First();
             V origin=cap[side],axis=cap[(side+1)%cap.Length]-origin;
             double pitch=axis.Len/Math.Max(1,Math.Round(axis.Len/step));
             axis=axis*(1/axis.Len);
@@ -423,30 +432,7 @@ namespace SmartMesher
         public void Build(Grid g)
         {
             if(HasFaces){Fit(g);return;}
-            Grid best=null;
-            long score=long.MaxValue;
-            foreach(double shift in new[]{0.0,.38,-.38,.65})
-            {
-                var job=new Paving{outer=outer,hole=hole,h=g.Step,phase=shift};
-                job.strips.AddRange(strips);
-                var trial=new Grid(g.Input,g.Step,true,new Model());
-                try{job.Core();job.Finish(trial);}
-                catch(System.IO.InvalidDataException){if(best==null)throw;continue;}
-                int severe=0,review=0,other=0;
-                foreach(var c in trial.Cells)
-                {
-                    bool poor=c.MinAngle<59.99 || c.MaxAngle>120.01 || c.Ratio>2.5;
-                    if(c.Border || c.Support)
-                    {
-                        if(poor)severe++;
-                        if(c.Review)review++;
-                    }
-                    else if(poor)other++;
-                }
-                long rank=severe*100000000000L+review*200000L+other;
-                if(rank<score){score=rank;best=trial;}
-                if(severe==0 || job.caps.Count==0)break;
-            }
+            var best=SelectWing(g);
             g.Area=best.Area;g.Rim=best.Rim;g.Us=best.Us;g.Vs=best.Vs;
             g.Result.Title=best.Result.Title;g.Result.Scheme=5;
             g.Result.Properties.Add(1,best.Result.Properties[1]);
@@ -508,6 +494,12 @@ namespace SmartMesher
             Plan.Check(Math.Abs(length-g.Rim)<1e-6 && p.Length-count.Count+quads.Count==(hole==null?1:0),"Unmatched contour seam.");
             if(adjustable!=null)for(int i=0;i<p.Length;i++)locked[i]|=!adjustable.Contains(i);
             if(repaired==null && (caps.Count>0 || adjustable!=null)){Improve(p,locked,weights);BalanceFans(p,locked);}
+            if(repaired==null && caps.Count>0 && smoothWing)
+            {
+                Settle(p,locked,Math.PI/6,1.91,140);
+                Slide(p,locked,count);
+                Polish(g.Input,p,locked,border.Select(x=>true).ToArray());
+            }
             if(repaired==null && adjustable!=null)
             {
                 Settle(p,locked);

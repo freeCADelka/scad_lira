@@ -1,4 +1,13 @@
 EN → RU	RU → EN
+Contact CSV (optional)	Контакты CSV (необяз.)
+Signed sections and balance (add displacements.csv, raw K44 axes only)	Усилия со знаком и баланс (нужен displacements.csv, исходные оси КЭ 44)
+Equivalent loads only: recover pressure from original TXT	Эквивалентные нагрузки · восстановить давление из TXT
+Prepare L3 if shear changes	При изменении Q создать L3
+Monitor IDs (optional)	Зоны контроля (необяз.)
+For sections, add shears.csv to each level.	Для сечений добавьте shears.csv на каждый уровень.
+Pressure requires original loads.	Для давления укажите исходные нагрузки.
+Shear refinement IDs	Зоны сгущения по Q
+L3 ready for solving.	Сетка L3 готова к расчёту.
 SCAD LIRA    /    PREVIEW  0.10.0	SCAD LIRA    /    ВЕРСИЯ  0.10.0
 Compare LIRA results…	Сравнить расчёты ЛИРА…
 Mesh series…	Серия сеток…
@@ -448,9 +457,61 @@ Structured replacement would remove a restraint.	Перестроение уда
 Structured cell lies outside the source mesh.	Центр нового КЭ выходит за исходную сетку.
 Spring precision class changed.	При группировке изменилась точность жёсткости пружины.
 Structured opening and bearing zones	Структурированная сетка у проёма и опор
+Local convergence…	Локальная сходимость…
+Study folder	Папка проверки
+Bearing IDs (1,2,3)	Номера зон (1,2,3)
+Tolerance, %	Допуск, %
+Property {0}, reference case {1}. All cases are checked. Choose an empty folder to prepare L0, L1 and L2. Solve each loaded.lira.txt in LIRA. Place solver.txt and moments.csv in each level folder, then run the check.	Жёсткость {0}, опорное загружение {1}. Проверяются все загружения. Укажите пустую папку для сеток L0, L1 и L2. Рассчитайте каждый loaded.lira.txt в ЛИРА. В папку каждого уровня поместите solver.txt и moments.csv, затем запустите проверку.
+Prepare three meshes	Подготовить три сетки
+Check results	Проверить результаты
+Choose a study folder.	Выберите папку проверки.
+Choose an empty study folder.	Для подготовки сеток выберите пустую папку.
+Preparing level {0} of 3…	Подготовка сетки {0} из 3…
+Three meshes prepared. Check shapes before solving. Use the refined levels for comparison only.	Три сетки готовы. Проверьте форму КЭ до расчёта. Сгущённые сетки предназначены только для сравнения.
+Checking solver inputs and plate moments…	Сверка схем и моментов в пластинах…
+Stable on both steps: {0} of {1}. Review the remaining rows in the CSV.	В пределах допуска на обоих шагах: {0} из {1}. Проверьте остальные строки в CSV.
+Study source or export changed.	Изменились исходные данные или файлы экспорта.
+Select unique bearing IDs present in the plan.	Укажите номера существующих зон опирания без повторов.
+No contact area for a selected bearing.	Выбранная зона не пересекается с плитой.
+Severe elements in the study mesh.	Обнаружены сильные искажения КЭ в проверочной сетке.
+Solver deck differs from the exported model.	Схема ЛИРА отличается от экспортированной модели.
+Repeated result table.	Повтор одной таблицы результатов.
+Wrong study level.	Неверный уровень сгущения.
+Solver nodal load changed.	Изменилась узловая нагрузка в ЛИРА.
+Solver spring changed.	Изменена жёсткость пружины.
+Clearance checks failed.	Перенос узлов не прошёл проверку качества.
 Structured opening and bearing zones (fine check)	Структурированная сетка · контрольное сгущение
+Structured mesh with transition rerouting	Структурированная сетка · перенос переходов в пролёт
+Uses the cross field to rearrange rows near supports. Requires a rectangular opening and compatible rows. Check reroute.csv and repeat the solve.	Поле направлений помогает перестроить ряды у опор. Нужны прямоугольный проём и совместимые ряды. Проверьте reroute.csv и повторите расчёт.
+Transition rerouting requires --structured.	Для переноса переходов требуется режим --structured.
+Transition rerouting failed the quality checks.	Перестроение рядов не прошло проверку качества.
+Row changes: {0}. Transitions near supports: {1} to {2}. Trials: {3} of 128.	Перестроено рядов: {0}. Переходные узлы у опор: {1} → {2}. Проверено вариантов: {3} из 128.
 Requires a rectangular opening and compatible rows. Node IDs change. Check transitions.csv and repeat the solve. Fine mode can substantially increase model size.	Нужны прямоугольный проём и совместимые ряды КЭ. Номера узлов изменятся. Проверьте transitions.csv и повторите расчёт. Контрольное сгущение может значительно увеличить модель.
 Structured mode needs a four-corner opening.	Для структурированной сетки нужен четырёхугольный проём.
 No matching rectangular seam around the opening. Use standard refinement.	У проёма не найдены совместимые ряды. Используйте обычное сгущение.
 Structured replacement failed the quality checks. Use standard refinement.	Структурированная сетка не прошла проверку качества. Используйте обычное сгущение.
 Too many stiffness IDs for LIRA 2024. Use a smaller mesh.	Слишком много типов жёсткости для ЛИРА 2024. Уменьшите число КЭ.
+Grading limits exceeded. Check boundary spacing and selected bearings.	Превышены пределы вытянутости или перепада размеров КЭ. Проверьте шаг на контуре и выбор опор.
+Mesh benchmark · 1,000 plans…	Испытания сетки · 1 000 планировок…
+Mesh benchmark	Испытания сетки
+Synthetic slab plans	Синтетические планировки плит
+Generate plans and run geometric checks. Allow time and 2 GB of free space for the full suite. No solver runs or training.	Построение и проверка геометрии сеток. Для полной серии потребуется время и около 2 ГБ свободного места. Без расчёта усилий и обучения.
+Seed	Код серии
+All 1,000 plans	Все 1 000 планировок
+Development (800)	Основная выборка (800)
+Holdout (200)	Контрольная выборка (200)
+Test set	Выборка
+Choose folder and run…	Выбрать папку и запустить…
+Stop after active cases	Остановить после текущих
+Choose a parent folder for a new benchmark directory.	Выберите папку, где будет создан каталог испытаний.
+Finished. Unexpected errors: {0}. See summary.md and results.csv.	Завершено. Непредвиденных ошибок — {0}. См. summary.md и results.csv.
+Stopped. Partial results remain in the output folder.	Остановлено. Промежуточные результаты оставлены в папке испытаний.
+Fit existing contact levels to walls (monitor IDs)	Сетка стен по готовым уровням (№ контроля)
+Fit wall contacts	Согласовать стены и плиту
+Offsets, m	Отступы, м
+Choose an empty destination for fitted levels.	Выберите пустую папку для новых уровней.
+Review interface.csv and transitions.csv before solving each loaded deck.	До расчёта проверьте общие узлы в interface.csv и переходы в transitions.csv.
+Select contacts and original forces.	Укажите контакты и исходные усилия.
+Use 2 to 16 different positive offsets in metres.	Задайте от 2 до 16 разных положительных отступов в метрах.
+Contour exceeds recovery halo.	Контур выходит за область восстановления.
+ All offsets passed: {0} of {1} groups.	 Все контуры прошли проверку в {0} из {1} групп.

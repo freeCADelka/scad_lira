@@ -101,7 +101,7 @@ namespace SmartMesher
         void Inspect(Grid f,List<Structure.Contact> members,Action<Grid,int[,]> collect)
         {
             double z=f.Input.Z;
-            if(f.Input.Paved!=null)
+            if(f.Input.Paved!=null || f.CornerBlocks)
             {
                 foreach(var q in f.Cells)
                 {

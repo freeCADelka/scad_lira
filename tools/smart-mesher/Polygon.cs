@@ -25,6 +25,7 @@ namespace SmartMesher
                 return V[k-1]+(V[k]-V[k-1])*(u-X[k-1])/(X[k]-X[k-1]);
             }
         }
+        public bool Steep;
         double[] lines;
         Rail[] rails;
 
@@ -52,7 +53,12 @@ namespace SmartMesher
                 double du=u[j]-u[i],dv=v[j]-v[i];
                 Plan.Check(du!=0 || dv!=0,"Duplicate polygon vertex. Omit the repeated closing point.");
                 if(du==0)start=j;
-                else Plan.Check(Math.Abs(dv/du)<=Math.Tan(Math.PI/6)+1e-10,"Polygon edges must be vertical or within 30 degrees of U.");
+                else if(Math.Abs(dv/du)>Math.Tan(Math.PI/6)+1e-10)
+                {
+                    Plan.Check(n>=5 && Math.Abs(dv/du)<=Math.Tan(40*Math.PI/180)+1e-10,
+                        "Polygon edges beyond 30 degrees require a segmented run within 40 degrees of U.");
+                    Steep=true;
+                }
                 Area+=(u[i]-u[0]+u[j]-u[0])*dv*.5;
                 Length+=Math.Sqrt(du*du+dv*dv);
             }
@@ -71,6 +77,8 @@ namespace SmartMesher
                     Plan.Check(dir==Math.Sign(u[next]-u[k]),"A polygon run folds back without a vertical return.");
                     run.Add(next);k=next;
                 }
+                if(run.Count==2)Plan.Check(Math.Abs((v[run[1]]-v[run[0]])/(u[run[1]]-u[run[0]]))<=Math.Tan(Math.PI/6)+1e-10,
+                    "An unsegmented polygon edge must stay within 30 degrees of U.");
                 if(dir<0)run.Reverse();
                 double lo=run.Min(i=>v[i]),hi=run.Max(i=>v[i]);
                 double y=Math.Round((lo+hi)*.5,8);
@@ -98,7 +106,7 @@ namespace SmartMesher
                 double gap=b.Min-a.Max;
                 Plan.Check(gap>0,"Polygon runs overlap in V. Use separate bands or rotate the frame.");
                 if((a.X==null)==(b.X==null))continue;
-                double d=Math.Min(.40,gap*.18);
+                double d=Math.Min(Steep?.16:.40,gap*.18);
                 double guard=Math.Round(a.X==null?a.Y+d:b.Y-d,8);
                 Plan.Check(guard>a.Y && guard<b.Y,"Polygon transition too short.");
                 fixedY.Add(guard,new Rail(guard));
@@ -145,7 +153,7 @@ namespace SmartMesher
             max=Math.Max(c-a,d-b)/(y1-y0);
             double slope=Math.Max(Math.Abs(a-b),Math.Abs(c-d))/(x1-x0);
             stretch=Math.Sqrt(1+slope*slope);
-            Plan.Check(min>0 && max<=min*2,"Insufficient transition space along the polygon. Increase clearance to guides.");
+            Plan.Check(min>0 && max<=min*(Steep?2.5:2),"Insufficient transition space along the polygon. Increase clearance to guides.");
         }
     }
 }

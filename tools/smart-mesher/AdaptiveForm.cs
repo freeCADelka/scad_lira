@@ -63,21 +63,43 @@ namespace SmartMesher
             var mode=new Label{Text=Ui.T("Mesh layout")};mode.SetBounds(24,412,215,29);Controls.Add(mode);
             layout.DropDownStyle=ComboBoxStyle.DropDownList;layout.AccessibleName=mode.Text;
             layout.Items.AddRange(new object[]{Ui.T("Adaptive"),Ui.T("Structured opening and bearing zones"),
-                Ui.T("Structured opening and bearing zones (fine check)")});
-            layout.SelectedIndex=0;layout.SelectedIndexChanged+=delegate{Hint();};
+                Ui.T("Structured opening and bearing zones (fine check)"),
+                Ui.T("Structured mesh with transition rerouting")});
+            bool savedField=false;
+            layout.SelectedIndex=0;layout.SelectedIndexChanged+=delegate{
+                if(layout.SelectedIndex==3){savedField=field.Checked;field.Checked=true;field.Enabled=false;}
+                else if(!field.Enabled){field.Enabled=true;field.Checked=savedField;}
+                Hint();
+            };
             layout.SetBounds(244,408,540,31);Controls.Add(layout);
             Hint();
-            info.ForeColor=Output.Ink;info.SetBounds(24,450,760,131);Controls.Add(info);
+            info.ForeColor=Output.Ink;info.SetBounds(24,450,760,82);Controls.Add(info);
+            var suite=new Button{Name="Benchmark",Text=Ui.T("Mesh benchmark · 1,000 plans…")};
+            suite.SetBounds(24,536,760,40);Controls.Add(suite);
+            suite.Click+=delegate{using(var dialog=new BenchmarkForm())dialog.ShowDialog(this);};
+            run.EnabledChanged+=delegate{suite.Enabled=run.Enabled;};
             run.Text=Ui.T("Refine and export");run.BackColor=Output.Teal;run.ForeColor=Color.White;run.FlatStyle=FlatStyle.Flat;
             run.SetBounds(538,588,246,42);Controls.Add(run);run.Click+=Build;
             view.Text=Ui.T("Open output folder");view.SetBounds(24,588,230,42);view.Enabled=false;Controls.Add(view);
             view.Click+=delegate{if(Directory.Exists(result))System.Diagnostics.Process.Start("explorer.exe","\""+result+"\"");};
+            var study=new Button{Name="SupportStudy",Text=Ui.T("Local convergence…")};
+            study.SetBounds(265,588,260,42);Controls.Add(study);
+            run.EnabledChanged+=delegate{study.Enabled=run.Enabled;};
+            study.Click+=delegate{
+                using(var dialog=new StudyForm(files[0].Text,files[1].Text,files[2].Text,original.Text,
+                    (int)values[0].Value,(int)values[1].Value))dialog.ShowDialog(this);
+            };
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!run.Enabled)e.Cancel=true;};
         }
         void Hint()
         {
             view.Enabled=false;
             original.Enabled=browseOriginal.Enabled=transfer.Checked;
+            if(layout.SelectedIndex==3)
+            {
+                info.Text=Ui.T("Uses the cross field to rearrange rows near supports. Requires a rectangular opening and compatible rows. Check reroute.csv and repeat the solve.");
+                return;
+            }
             if(layout.SelectedIndex>0)
             {
                 info.Text=Ui.T("Requires a rectangular opening and compatible rows. Node IDs change. Check transitions.csv and repeat the solve. Fine mode can substantially increase model size.");
@@ -127,18 +149,22 @@ namespace SmartMesher
                 if(layout.SelectedIndex>0)
                 {
                     Array.Resize(ref a,a.Length+1);
-                    a[a.Length-1]=layout.SelectedIndex==1?"--structured":"--structured-fine";
+                    a[a.Length-1]=layout.SelectedIndex==2?"--structured-fine":"--structured";
                 }
                 if(field.Checked)
                 {
                     Array.Resize(ref a,a.Length+1);a[a.Length-1]="--cross-field";
+                }
+                if(layout.SelectedIndex==3)
+                {
+                    Array.Resize(ref a,a.Length+1);a[a.Length-1]="--reroute";
                 }
                 var summary=await Task.Run(()=>Paving.Adapt(a));
                 info.Text=summary.Describe();
                 result=Path.GetFullPath(a[8]);view.Enabled=true;
             }
             catch(Exception ex){info.Text=Ui.Diagnostic(ex.Message);}
-            finally{UseWaitCursor=false;field.Enabled=layout.Enabled=run.Enabled=transfer.Enabled=true;original.Enabled=browseOriginal.Enabled=transfer.Checked;}
+            finally{UseWaitCursor=false;field.Enabled=layout.SelectedIndex!=3;layout.Enabled=run.Enabled=transfer.Enabled=true;original.Enabled=browseOriginal.Enabled=transfer.Checked;}
         }
     }
 }

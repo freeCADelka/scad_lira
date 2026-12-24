@@ -144,6 +144,7 @@ namespace SmartMesher
                 Archive(g,tmp,Dialect.Lira);
                 Archive(g,tmp,Dialect.Scad);
                 if(g.Field!=null)g.Field.Write(tmp);
+                if(g.WingTrials!=null)File.WriteAllLines(Path.Combine(tmp,"wing-options.csv"),g.WingTrials);
                 if(g.Input.Paved!=null && g.Input.Paved.HasFaces)g.Input.Paved.InspectFaces(g,null,tmp,true);
                 SolvedMesh.Record(g,tmp);
                 if(g.Input.Recipe!=null) File.WriteAllText(Path.Combine(tmp,"source.mesh"),g.Input.Recipe);
@@ -258,7 +259,16 @@ namespace SmartMesher
         {
             try
             {
+                if(args.Length>0 && args[0]=="benchmark")return Benchmark.CommandLine(args);
                 if(args.Length>0 && args[0]=="adapt"){Paving.Adapt(args);return 0;}
+                if(args.Length>0 && args[0]=="study-level"){Paving.StudyLevel(args);return 0;}
+                if(args.Length>0 && args[0]=="recover-check"){Console.WriteLine(Paving.RecoveryCheck(args));return 0;}
+                if(args.Length>0 && args[0]=="wall-volume"){Paving.WallVolume(args);return 0;}
+                if(args.Length>0 && args[0]=="wall-level"){Paving.WallLevel(args);return 0;}
+                if(args.Length>0 && args[0]=="contact-level"){Paving.ContactLevel(args);return 0;}
+                if(args.Length>0 && args[0]=="signed-check"){Console.WriteLine(Paving.SignedCheck(args));return 0;}
+                if(args.Length>0 && args[0]=="section-check"){Console.WriteLine(Paving.SectionCheck(args));return 0;}
+                if(args.Length>0 && args[0]=="study-check"){Console.WriteLine(Paving.StudyCheck(args));return 0;}
                 if(args.Length>0 && args[0]=="contact-check"){Paving.ContactCheck(args);return 0;}
                 if(args.Length>0 && (args[0]=="support-check" || args[0]=="face-moments")){Paving.CompareSupports(args);return 0;}
                 if(args.Length>0 && args[0]=="converge")

@@ -7,8 +7,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Smart Mesher")]
 [assembly: AssemblyProduct("SCAD LIRA Structural Engineering Toolbox")]
-[assembly: AssemblyVersion("0.22.0.0")]
-[assembly: AssemblyFileVersion("0.22.0.0")]
+[assembly: AssemblyVersion("0.32.0.0")]
+[assembly: AssemblyFileVersion("0.32.0.0")]
 
 namespace SmartMesher
 {
@@ -88,7 +88,7 @@ namespace SmartMesher
             var p=Output.Local(Floor,view,e.Location);
             int i=Slot(Floor.Us,p.X),j=Slot(Floor.Vs,p.Y);
             Cell cell=null;
-            if(Floor.Input.Paved!=null)cell=Floor.Cells.FirstOrDefault(c=>c.Shape.Contains(p.X,p.Y) && c.Contains(p.X,p.Y));
+            if(Floor.Input.Paved!=null || Floor.CornerBlocks)cell=Floor.Cells.FirstOrDefault(c=>c.Shape.Contains(p.X,p.Y) && c.Contains(p.X,p.Y));
             else if(i>=0 && i<Floor.Nx)
             {
                 if(Floor.LocalMode || Floor.Repair!=null)
@@ -303,12 +303,12 @@ namespace SmartMesher
         {
             AutoScaleMode=AutoScaleMode.None;
             Font=new Font("Segoe UI",10);ForeColor=Output.Ink;BackColor=Color.White;
-            Text="Smart Mesher 0.22.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
+            Text="Smart Mesher 0.32.0   |   SCAD LIRA Toolbox";StartPosition=FormStartPosition.CenterScreen;
             ClientSize=new Size(1140,710); MinimumSize=new Size(1070,665);
             var top=new Panel{Dock=DockStyle.Top,Height=66,BackColor=Output.Ink,ForeColor=Color.White};
             var brand=Caption(top,"Smart Mesher",20,0,254,64);
             brand.Font=new Font(Font.FontFamily,18,FontStyle.Bold);
-            var tag=Caption(top,"0.22.0",254,0,64,64);
+            var tag=Caption(top,"0.32.0",254,0,64,64);
             var adaptive=new Button{Name="AdaptiveRefinement"};
             ButtonAt(top,adaptive,"Adaptive mesh…",323,15,211,delegate{
                 using(var dlg=new AdaptiveForm())dlg.ShowDialog(this);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using ScadLira;
 
 namespace SmartMesher
@@ -104,7 +105,7 @@ namespace SmartMesher
         }
         // Keep a full structured layer rigid around a rotated insert.
         // Taper the rotation in log radius so shear is bounded outside it.
-        void RotateRows()
+        void RotateRows(bool flexible)
         {
             var locked=Enumerable.Repeat(true,nodes.Count).ToArray();
             foreach(var f in footprints.Where(t=>t.Twist!=0))
@@ -133,6 +134,20 @@ namespace SmartMesher
                     nodes[i]=f.Center+d*Math.Cos(angle)+d.Normal*Math.Sin(angle);
                 }
             }
+            if(flexible)
+            {
+                var count=new Dictionary<long,int>();
+                foreach(var q in quads)for(int j=0;j<4;j++)
+                {
+                    long edge=Edge(q[j],q[(j+1)%4]);int n;count.TryGetValue(edge,out n);count[edge]=n+1;
+                }
+                for(int i=0;i<nodes.Count;i++)locked[i]=footprints.Any(f=>f.Distance(nodes[i])<=.60*h);
+                foreach(var e in count)if(e.Value==1)locked[(int)(e.Key>>32)]=locked[(int)e.Key]=true;
+                var p=nodes.ToArray();
+                Settle(p,locked,Math.PI/6,1.96,1100);
+                nodes=p.ToList();
+                return;
+            }
             if(locked.Any(x=>!x))
             {
                 var p=nodes.ToArray();
@@ -144,11 +159,39 @@ namespace SmartMesher
         }
         void Fit(Grid g)
         {
+            // A narrow annulus at a rotated pier may invert a coarse
+            // transition. Retry on new meshes, keeping all face stations.
+            InvalidDataException failure=null;
+            foreach(double step in new[]{g.Step,.85*g.Step,.68*g.Step,.52*g.Step})
+            {
+                if(step<.005)break;
+                var trial=new Grid(g.Input,step,true,new Model());
+                try
+                {
+                    FitOnce(trial,failure!=null);
+                    g.Area=trial.Area;g.Rim=trial.Rim;g.Us=trial.Us;g.Vs=trial.Vs;
+                    g.Result.Title=trial.Result.Title;g.Result.Scheme=trial.Result.Scheme;
+                    g.Result.Properties.Add(1,trial.Result.Properties[1]);
+                    g.Result.Nodes.AddRange(trial.Result.Nodes);g.Result.Elements.AddRange(trial.Result.Elements);
+                    g.Cells.AddRange(trial.Cells);
+                    if(step<g.Step)g.Result.Notes.Add("Fitted rows rebuilt at "+Numbers.F(step)+" m.");
+                    return;
+                }
+                catch(InvalidDataException ex)
+                {
+                    if(!footprints.Any(f=>f.Twist!=0))throw;
+                    if(failure==null)failure=ex;
+                }
+            }
+            throw failure;
+        }
+        void FitOnce(Grid g,bool flexible)
+        {
             var job=new Paving{outer=outer,hole=hole,h=g.Step};
             job.strips.AddRange(strips);
             job.footprints.AddRange(footprints);
             job.Core();
-            job.RotateRows();
+            job.RotateRows(flexible);
             job.CheckEdges();
             job.Finish(g,job.nodes.ToArray());
             InspectFaces(g,null,null,true);
